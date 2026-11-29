@@ -1,4 +1,4 @@
-<!DOCTYPE html>
+﻿<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="UTF-8">
@@ -336,7 +336,7 @@ function renderChart(wos){
   const resolved  = wos.filter(w=>w.ticket_status==='RESOLVED').length;
   const violated  = wos.filter(w=>w.ticket_status==='SLA_VIOLATED').length;
   const inprog    = wos.filter(w=>['PENDING','ASSIGNED','IN_PROGRESS'].includes(w.ticket_status)).length;
-  new Chart(document.getElementById('slaChart'),{
+  if(slaChartInst) slaChartInst.destroy(); slaChartInst = new Chart(document.getElementById('slaChart'),{
     type:'doughnut',
     data:{
       labels:['Resolved on Time','SLA Violated','In Progress'],
@@ -358,7 +358,7 @@ function buildContractorGlowChart(glow){
   if(!canvas) return;
   const g = parseFloat(glow);
   const color = g>=97?'#19875499':g>=95?'#ff880099':'#dc354599';
-  new Chart(canvas,{
+  if(contractorGlowChartInst) contractorGlowChartInst.destroy(); contractorGlowChartInst = new Chart(canvas,{
     type:'bar',
     data:{
       labels:[CONTRACTOR_INFO.zone_name],

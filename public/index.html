@@ -1,4 +1,4 @@
-<!DOCTYPE html>
+﻿<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="UTF-8">
@@ -1487,7 +1487,7 @@ function liveUpdate(){
   const activeInput = document.getElementById('search-input');
   if(document.activeElement!== activeInput) searchIndex= new Array();
 
-  if(newEntry.severity==='CRITICAL'){
+  if(newEntry && newEntry.severity==='CRITICAL'){
     const b=document.getElementById('alert-banner');
     document.getElementById('alert-text').textContent=`CRITICAL: ${newEntry.faultLabel} at ${newEntry.id} — ${newEntry.zone} — ${newEntry.wardLabel} — WAS: ${newEntry.was_name} (${newEntry.was_phone}) — ${newEntry.team}`;
     b.classList.add('show');
