@@ -413,7 +413,7 @@ let mapInit=false;
 function renderMap(){
   if(mapInit) return; mapInit=true;
   const map=L.map('zone-map').setView(zoneCoords,13);
-  L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}',{attribution:'© OpenStreetMap',maxZoom:18}).addTo(map);
+  L.tileLayer('https://tiles.openfreemap.org/styles/positron/{z}/{x}/{y}.png',{attribution:'© OpenStreetMap',maxZoom:18}).addTo(map);
   workOrders.slice(0,8).forEach(w=>{
     const lat=zoneCoords[0]+(Math.random()-.5)*0.06;
     const lng=zoneCoords[1]+(Math.random()-.5)*0.06;
@@ -586,6 +586,7 @@ loadData();
 </script>
 </body>
 </html>
+
 
 
 
