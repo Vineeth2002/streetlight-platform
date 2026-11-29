@@ -655,6 +655,50 @@ router.get('/cabinets', async (req, res) => {
   }
 });
 
+router.get('/chronic', async (req, res) => {
+  try {
+    const params = [];
+    let zoneClause = '';
+    if (req.user.role === 'GVMC_EE' && req.user.zone_id) {
+      zoneClause = 'AND z.zone_id = $1';
+      params.push(req.user.zone_id);
+    } else if (req.query.zone_id) {
+      zoneClause = 'AND z.zone_id = $1';
+      params.push(parseInt(req.query.zone_id, 10));
+    }
+
+    const minFaults = Math.max(1, parseInt(req.query.min_faults || '2', 10));
+    params.push(minFaults);
+    const limitParamIdx = params.length;
+
+    const poles = await db.manyOrNone(`
+      SELECT p.pole_id, p.pole_number, p.wiring_type, p.luminaire_wattage,
+             p.current_status, p.prior_faults, p.road_name, p.feeder_sequence,
+             jb.cabinet_serial_no, w.ward_number, z.zone_name,
+             ST_Y(p.geolocation::geometry) AS latitude,
+             ST_X(p.geolocation::geometry) AS longitude,
+             COUNT(wo.work_order_id)::int AS total_tickets,
+             COUNT(wo.work_order_id) FILTER (WHERE wo.ticket_status != 'RESOLVED')::int AS open_tickets
+      FROM poles p
+      JOIN junction_boxes jb ON p.cabinet_id = jb.cabinet_id
+      JOIN wards w ON jb.ward_id = w.ward_id
+      JOIN zones z ON w.zone_id = z.zone_id
+      LEFT JOIN work_orders wo ON wo.pole_id = p.pole_id
+      WHERE p.prior_faults >= $${limitParamIdx}
+        ${zoneClause}
+      GROUP BY p.pole_id, jb.cabinet_serial_no, w.ward_number, z.zone_name
+      ORDER BY p.prior_faults DESC, open_tickets DESC, p.pole_number
+      LIMIT 100
+    `, params);
+
+    res.json({ ok: true, min_faults: minFaults, count: poles.length, poles });
+  } catch (err) {
+    logger.error('Get chronic poles error', { error: err.message });
+    res.status(500).json({ ok: false, error: 'Internal server error' });
+  }
+});
+
 module.exports = router;
+
 
 

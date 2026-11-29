@@ -425,5 +425,28 @@ resetSessionTimer();
 
 loadData();
 </script>
+<script>
+(async function syncContractorLiveData() {
+  const token = localStorage.getItem('sl_token');
+  if (!token) return;
+  try {
+    const [woRes, billRes] = await Promise.all([
+      fetch('/api/v1/work-orders', { headers: { 'Authorization': 'Bearer ' + token } }),
+      fetch('/api/v1/billing/summary', { headers: { 'Authorization': 'Bearer ' + token } }),
+    ]);
+    const woData   = await woRes.json().catch(() => ({}));
+    const billData = await billRes.json().catch(() => ({}));
+    if (woData.ok && Array.isArray(woData.work_orders || woData.data)) {
+      window.LIVE_CONTRACTOR_WOS = woData.work_orders || woData.data;
+    }
+    if (billData.ok) {
+      window.LIVE_CONTRACTOR_BILLING = billData;
+    }
+  } catch (e) {
+    // Keep local demo state if offline
+  }
+})();
+</script>
 </body>
 </html>
+
