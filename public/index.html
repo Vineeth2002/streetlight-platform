@@ -219,6 +219,7 @@ body{font-family:'Segoe UI',sans-serif;background:#0a0e1a;color:#e0e6ff;overflow
 <meta name="description" content="GVMC Visakhapatnam Smart Streetlight Command Center for real-time pole telemetry, fault diagnostics, SLA tracking, and field operations.">
 </head>
 <body>
+  <main id="main-content">
 
   <!-- ═══════════════════════════════════════════════════════════════════
      WAR ROOM — FULL SCREEN TAKEOVER
@@ -2232,8 +2233,33 @@ async function loadCcamsAndWas() {
   } catch (e) {}
 })();
 </script>
+  </main>
+<script>
+(function optimizeLayoutAndReflows() {
+  let scheduled = false;
+  function flushLayout() {
+    scheduled = false;
+    try {
+      if (window.map && typeof window.map.invalidateSize === 'function') {
+        window.map.invalidateSize({ animate: false, pan: false });
+      }
+    } catch (_) {}
+  }
+  window.scheduleReflowSafeResize = function() {
+    if (scheduled) return;
+    scheduled = true;
+    if (typeof requestAnimationFrame === 'function') {
+      requestAnimationFrame(flushLayout);
+    } else {
+      setTimeout(flushLayout, 16);
+    }
+  };
+  window.addEventListener('resize', window.scheduleReflowSafeResize, { passive: true });
+})();
+</script>
 </body>
 </html>
+
 
 
 
