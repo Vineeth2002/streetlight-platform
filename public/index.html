@@ -667,7 +667,7 @@ if(!window.SL_DEMO) {
 
 // ─── MAP ──────────────────────────────────────────────────────────────────────
 const map = L.map('map',{zoomControl:true}).setView(new Array(17.7199,83.2956),12);
-const primaryTiles = L.tileLayer('https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png',{
+const primaryTiles = L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{
   subdomains:'abcd',attribution:'© OpenStreetMap © CARTO',maxZoom:19,
 }).addTo(map);
 let osmFallbackAdded = false;
@@ -2269,6 +2269,7 @@ async function loadCcamsAndWas() {
 </script>
 </body>
 </html>
+
 
 
 
