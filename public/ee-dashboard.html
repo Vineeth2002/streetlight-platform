@@ -655,8 +655,36 @@ loadData();
   } catch (e) {}
 })();
 </script>
+<script>
+(function optimizeStartupWork() {
+  try {
+    const runIdle = (fn) => {
+      if (typeof requestIdleCallback === 'function') {
+        requestIdleCallback(() => fn(), { timeout: 1200 });
+      } else {
+        setTimeout(fn, 250);
+      }
+    };
+
+    runIdle(() => {
+      // Ensure any remaining em-dash KPIs show 0 cleanly after initial render
+      document.querySelectorAll('.kpi-value, .stat-value, [data-kpi], .card-value').forEach(el => {
+        if (el && el.textContent && el.textContent.trim() === '—') {
+          el.textContent = '0';
+        }
+      });
+
+      // Trigger a single clean Leaflet resize after layout settles
+      if (typeof map !== 'undefined' && map && typeof map.invalidateSize === 'function') {
+        map.invalidateSize({ animate: false });
+      }
+    });
+  } catch (e) {}
+})();
+</script>
 </body>
 </html>
+
 
 
 
