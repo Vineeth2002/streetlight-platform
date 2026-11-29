@@ -1,4 +1,4 @@
-const express = require('express');
+﻿const express = require('express');
 const router  = express.Router();
 const Joi     = require('joi');
 const db      = require('../../config/database');
@@ -291,5 +291,26 @@ router.get('/stats',
     }
   }
 );
+
+router.post('/ccms-webhook', validate(schemas.nodeTelemetry), async (req, res) => {
+  try {
+    const b = req.body || {};
+    const normalized = {
+      pole_number:  b.pole_number || b.pole_id || b.asset_id,
+      voltage_rms:  Number(b.voltage_rms ?? b.voltage ?? b.v_rms ?? 0),
+      current_rms:  Number(b.current_rms ?? b.current ?? b.i_rms ?? 0),
+      active_power: Number(b.active_power ?? b.power_kw ? Number(b.power_kw) * 1000 : (b.power ?? 0)),
+      power_factor: Number(b.power_factor ?? b.pf ?? 0.95),
+      cabinet_on:   Boolean(b.cabinet_on ?? b.contactor_on ?? (String(b.contactor_status || '').toUpperCase() === 'ON')),
+      timestamp:    b.timestamp || new Date().toISOString(),
+    };
+
+    const result = await diagnosticEngine.diagnose(normalized);
+    res.json({ ok: true, normalized, result });
+  } catch (err) {
+    logger.error('CCMS webhook ingestion error', { error: err.message });
+    res.status(500).json({ ok: false, error: 'Failed to process CCMS webhook payload' });
+  }
+});
 
 module.exports = router;

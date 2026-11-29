@@ -2097,8 +2097,46 @@ async function loadCcamsAndWas() {
   }
 }
 </script>
+<script>
+(async function loadLiveDbPolesOnMap() {
+  const token = localStorage.getItem('sl_token');
+  if (!token || typeof map === 'undefined' || !map) return;
+  try {
+    const res = await fetch('/api/v1/poles?limit=500', {
+      headers: { 'Authorization': 'Bearer ' + token }
+    });
+    const data = await res.json().catch(() => ({}));
+    const poles = data.poles || data.data || [];
+    if (!data.ok || !Array.isArray(poles) || poles.length === 0) return;
+
+    const liveLayer = L.layerGroup().addTo(map);
+    poles.forEach(p => {
+      const lat = Number(p.latitude);
+      const lng = Number(p.longitude);
+      if (Number.isNaN(lat) || Number.isNaN(lng)) return;
+      const isFault = p.current_status && p.current_status !== 'OPERATIONAL';
+      const marker = L.circleMarker([lat, lng], {
+        radius: isFault ? 8 : 6,
+        color: '#ffffff',
+        weight: 1.5,
+        fillColor: isFault ? '#ff5252' : '#00e676',
+        fillOpacity: 0.95
+      });
+      marker.bindPopup(
+        `<strong>${escapeHtml(p.pole_number)}</strong><br>` +
+        `Status: ${escapeHtml(p.current_status || 'UNKNOWN')}<br>` +
+        `Ward: ${escapeHtml(String(p.ward_number || '-'))} • ${escapeHtml(p.wiring_type || '')} ${escapeHtml(String(p.luminaire_wattage || ''))}W`
+      );
+      marker.addTo(liveLayer);
+    });
+  } catch (e) {
+    // Keep base map layer active if request fails
+  }
+})();
+</script>
 </body>
 </html>
+
 
 
 
