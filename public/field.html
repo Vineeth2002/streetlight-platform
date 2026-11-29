@@ -600,5 +600,45 @@ function resetSessionTimer(){
 resetSessionTimer();
 
 </script>
+<script>
+(function upgradeFieldMapTab() {
+  try {
+    if (typeof L === 'undefined') return;
+    const mapTab = document.querySelector('[data-tab="map"], #mapTab, #tab-map');
+    const allContainers = Array.from(document.querySelectorAll('div, section'));
+    const placeholder = allContainers.find(el =>
+      el.textContent &&
+      el.textContent.includes('Map View') &&
+      el.textContent.includes('Tap Navigate on any job card')
+    );
+
+    if (placeholder && placeholder.parentElement) {
+      const box = document.createElement('div');
+      box.id = 'fe-live-map';
+      box.style.cssText = 'width:100%;height:380px;border-radius:8px;margin-top:8px;border:1px solid #cbd5e1;';
+      placeholder.replaceWith(box);
+
+      const feMap = L.map('fe-live-map').setView([17.7231, 83.2977], 12);
+      const vizagPoints = [
+        { title: 'North Zone Hub (Ward 10)', coords: [17.752, 83.338] },
+        { title: 'North Zone Sector (Ward 6)', coords: [17.764, 83.348] },
+        { title: 'Central Zone Hub (Ward 33)', coords: [17.7085, 83.2977] }
+      ];
+      vizagPoints.forEach(pt => {
+        L.circleMarker(pt.coords, {
+          radius: 7,
+          color: '#ffffff',
+          weight: 1.5,
+          fillColor: '#2563eb',
+          fillOpacity: 0.9
+        }).bindPopup(pt.title).addTo(feMap);
+      });
+
+      setTimeout(() => feMap.invalidateSize(), 200);
+    }
+  } catch (e) {}
+})();
+</script>
 </body>
 </html>
+
