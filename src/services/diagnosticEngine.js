@@ -56,6 +56,30 @@ async function _getPriorFaultCount(poleNumber) {
   }
 }
 
+async function _localizeLineBreak(poleNumber) {
+  try {
+    const current = await db.oneOrNone(`
+      SELECT pole_id, cabinet_id, feeder_sequence
+      FROM poles WHERE pole_number = $1
+    `, [poleNumber]);
+    if (!current || !current.feeder_sequence || current.feeder_sequence <= 1) return null;
+
+    const upstream = await db.oneOrNone(`
+      SELECT pole_number, current_status
+      FROM poles
+      WHERE cabinet_id = $1 AND feeder_sequence = $2
+      LIMIT 1
+    `, [current.cabinet_id, current.feeder_sequence - 1]);
+
+    if (upstream && upstream.current_status === 'OPERATIONAL') {
+      return `Localized break between upstream ${upstream.pole_number} (LIVE) and ${poleNumber} (DEAD)`;
+    }
+    return null;
+  } catch (err) {
+    return null;
+  }
+}
+
 async function diagnose(reading) {
   const {
     poleNumber,
@@ -101,6 +125,7 @@ async function diagnose(reading) {
 
   if (cabinetOn && V === 0 && I === 0) {
     const isOverhead = wiringType === 'OVERHEAD';
+    const breakSpan = await _localizeLineBreak(poleNumber);
     const lineFaultConfidence = isOverhead ? 78 : 70;
     const possibleCauses = [
       { fault: 'LINE_FAULT', confidence: lineFaultConfidence,
@@ -121,7 +146,7 @@ async function diagnose(reading) {
       possibleCauses,
       severity: isOverhead ? 'CRITICAL' : 'HIGH',
       priority: isOverhead ? 'CRITICAL' : 'HIGH',
-      message: `Pole ${poleNumber}: ${isOverhead ? '[CRITICAL] ' : ''}Likely ${top.fault} (${top.confidence}% confidence). Verification required.`,
+      message: `Pole ${poleNumber}: ${isOverhead ? '[CRITICAL] ' : ''}Likely ${top.fault} (${top.confidence}% confidence).${breakSpan ? ' ' + breakSpan + '.' : ''} Verification required.`,
       createWorkOrder: true,
       modelVersion: MODEL_VERSION,
       evidence: { voltage: V, current: I, wiring_type: wiringType, prior_faults_at_pole: priorFaults },
@@ -251,3 +276,4 @@ async function createAutoWorkOrder(poleId, diagnosis, description) {
 }
 
 module.exports = { diagnose, createAutoWorkOrder };
+

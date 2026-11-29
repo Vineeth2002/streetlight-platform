@@ -11,6 +11,7 @@ const migrations = [
   '005_ai_recommendation.sql',
   '006_war_room.sql',
   '007_login_attempts.sql',
+  '008_feeder_topology.sql',
 ];
 
 async function runMigrations() {
@@ -50,3 +51,4 @@ async function runMigrations() {
 }
 
 runMigrations();
+
