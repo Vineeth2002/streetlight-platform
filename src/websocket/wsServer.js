@@ -1,4 +1,5 @@
-const WebSocket = require('ws');
+﻿const WebSocket = require('ws');
+const jwt       = require('jsonwebtoken');
 const logger    = require('../utils/logger');
 
 let wss = null;
@@ -9,7 +10,23 @@ function initWsServer(httpServer) {
 
   wss.on('connection', (ws, req) => {
     const ip = req.socket.remoteAddress;
-    logger.info('WS client connected', { ip });
+
+    try {
+      const parsedUrl = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
+      const token = parsedUrl.searchParams.get('token');
+      if (!token) {
+        ws.close(4001, 'Unauthorized: token required');
+        return;
+      }
+      const decoded = jwt.verify(token, process.env.JWT_SECRET);
+      ws.user = decoded;
+    } catch (err) {
+      logger.warn('Rejected unauthenticated WS connection', { ip, reason: err.message });
+      ws.close(4001, 'Unauthorized: invalid or expired token');
+      return;
+    }
+
+    logger.info('WS client connected', { ip, user_id: ws.user?.user_id, role: ws.user?.role });
     clientTopics.set(ws, new Set(['*']));
 
     ws.on('message', (raw) => {
