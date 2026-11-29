@@ -1,0 +1,6 @@
+﻿pole_number,ward_number,latitude,longitude,luminaire_wattage,wiring_type,cabinet_serial_no,feeder_sequence,road_name
+VSP-N-9001,2,17.7231,83.3204,70,OVERHEAD,CCMS-W02-01,1,Beach Road
+VSP-N-9002,2,17.7242,83.3215,70,OVERHEAD,CCMS-W02-01,2,Beach Road
+VSP-N-9003,2,17.7253,83.3226,70,OVERHEAD,CCMS-W02-01,3,Beach Road
+VSP-C-9004,33,17.7085,83.2977,110,UNDERGROUND,CCMS-W33-01,1,Daba Gardens Main Rd
+VSP-C-9005,33,17.7096,83.2988,110,UNDERGROUND,CCMS-W33-01,2,Daba Gardens Main Rd
