@@ -1,0 +1,218 @@
+﻿<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="description" content="GVMC Streetlight Staff & Role Management Console for adding and managing municipal and field staff." />
+  <title>GVMC Staff & Role Management</title>
+  <style>
+    body { font-family: system-ui, -apple-system, sans-serif; background: #0b1120; color: #e2e8f0; margin: 0; padding: 24px; }
+    .wrap { max-width: 1040px; margin: 0 auto; }
+    h1 { margin: 0 0 6px; font-size: 22px; }
+    p.sub { margin: 0 0 20px; color: #94a3b8; font-size: 14px; }
+    .panel { background: #111827; border: 1px solid #1e293b; border-radius: 10px; padding: 18px; margin-bottom: 20px; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; }
+    label { display: block; font-size: 12px; color: #94a3b8; margin-bottom: 4px; }
+    input, select, button { width: 100%; box-sizing: border-box; padding: 9px 10px; border-radius: 7px; border: 1px solid #334155; background: #0f172a; color: #f8fafc; font-size: 13px; }
+    button { background: #2563eb; border: none; font-weight: 600; cursor: pointer; }
+    button:hover { background: #1d4ed8; }
+    button.secondary { background: #334155; }
+    button.danger { background: #b91c1c; }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    th, td { text-align: left; padding: 10px; border-bottom: 1px solid #1e293b; }
+    th { color: #94a3b8; font-weight: 600; }
+    .badge { padding: 3px 8px; border-radius: 999px; font-size: 11px; font-weight: 600; }
+    .active { background: #064e3b; color: #6ee7b7; }
+    .inactive { background: #450a0a; color: #fca5a5; }
+    .msg { margin-top: 10px; font-size: 13px; color: #38bdf8; min-height: 18px; }
+    .row-actions { display: flex; gap: 6px; }
+    .row-actions button { width: auto; padding: 5px 10px; font-size: 12px; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <h1>GVMC Staff & Role Management</h1>
+    <p class="sub">Provision and manage officials, Executive Engineers, Field Engineers, contractors, and auditors without code changes.</p>
+
+    <div class="panel">
+      <div class="grid">
+        <div>
+          <label for="tokenInput">Admin Bearer Token (JWT)</label>
+          <input id="tokenInput" type="password" placeholder="Paste SUPER_ADMIN token or uses sl_token" />
+        </div>
+        <div>
+          <label for="fullName">Full Name</label>
+          <input id="fullName" type="text" placeholder="e.g. K. Venkat Rao" />
+        </div>
+        <div>
+          <label for="email">Email</label>
+          <input id="email" type="email" placeholder="name@gvmc.gov.in" />
+        </div>
+        <div>
+          <label for="password">Initial Password (min 8)</label>
+          <input id="password" type="password" placeholder="Gvmc@2026!" />
+        </div>
+        <div>
+          <label for="role">Role</label>
+          <select id="role">
+            <option value="FIELD_ENGINEER">FIELD_ENGINEER</option>
+            <option value="GVMC_EE">GVMC_EE</option>
+            <option value="GVMC_COMMISSIONER">GVMC_COMMISSIONER</option>
+            <option value="CONTRACTOR">CONTRACTOR</option>
+            <option value="READ_ONLY">READ_ONLY</option>
+            <option value="SUPER_ADMIN">SUPER_ADMIN</option>
+          </select>
+        </div>
+        <div>
+          <label for="zoneId">Zone ID (optional)</label>
+          <input id="zoneId" type="number" min="1" placeholder="1..7" />
+        </div>
+        <div>
+          <label for="contractorId">Contractor ID (optional)</label>
+          <input id="contractorId" type="number" min="1" placeholder="e.g. 1" />
+        </div>
+        <div style="display:flex;align-items:flex-end;gap:8px;">
+          <button id="createBtn" type="button">Add Staff</button>
+          <button id="refreshBtn" type="button" class="secondary">Refresh</button>
+        </div>
+      </div>
+      <div id="statusMsg" class="msg"></div>
+    </div>
+
+    <div class="panel">
+      <table>
+        <thead>
+          <tr>
+            <th>Name</th>
+            <th>Email</th>
+            <th>Role</th>
+            <th>Zone</th>
+            <th>Status</th>
+            <th>Actions</th>
+          </tr>
+        </thead>
+        <tbody id="usersBody">
+          <tr><td colspan="6">Sign in or paste an admin token, then click Refresh.</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <script>
+    const tokenEl = document.getElementById('tokenInput');
+    const msgEl = document.getElementById('statusMsg');
+    const tbody = document.getElementById('usersBody');
+
+    const savedToken = localStorage.getItem('sl_token') || sessionStorage.getItem('sl_token') || '';
+    if (savedToken) tokenEl.value = savedToken;
+
+    function getAuthHeaders() {
+      const tok = tokenEl.value.trim() || localStorage.getItem('sl_token') || '';
+      return {
+        'Content-Type': 'application/json',
+        ...(tok ? { 'Authorization': 'Bearer ' + tok } : {})
+      };
+    }
+
+    function setMsg(text, isErr = false) {
+      msgEl.textContent = text;
+      msgEl.style.color = isErr ? '#f87171' : '#38bdf8';
+    }
+
+    async function loadUsers() {
+      setMsg('Loading staff...');
+      try {
+        const res = await fetch('/api/v1/admin/users', { headers: getAuthHeaders() });
+        const data = await res.json();
+        if (!res.ok || !data.ok) {
+          setMsg(data.error || ('Failed to load users (' + res.status + ')'), true);
+          return;
+        }
+        renderUsers(data.users || []);
+        setMsg('Loaded ' + (data.users ? data.users.length : 0) + ' staff accounts.');
+      } catch (e) {
+        setMsg('Network error loading staff: ' + e.message, true);
+      }
+    }
+
+    function renderUsers(users) {
+      if (!users.length) {
+        tbody.innerHTML = '<tr><td colspan="6">No staff records found.</td></tr>';
+        return;
+      }
+      tbody.innerHTML = users.map(u => `
+        <tr>
+          <td>${escapeHtml(u.full_name || '')}</td>
+          <td>${escapeHtml(u.email || '')}</td>
+          <td>${escapeHtml(u.role || '')}</td>
+          <td>${escapeHtml(u.zone_name || (u.zone_id ? 'Zone #' + u.zone_id : 'All / Unassigned'))}</td>
+          <td><span class="badge ${u.is_active ? 'active' : 'inactive'}">${u.is_active ? 'ACTIVE' : 'INACTIVE'}</span></td>
+          <td class="row-actions">
+            <button type="button" class="secondary" onclick="toggleUser(${u.user_id}, ${!u.is_active})">${u.is_active ? 'Disable' : 'Enable'}</button>
+          </td>
+        </tr>
+      `).join('');
+    }
+
+    async function createUser() {
+      const payload = {
+        full_name: document.getElementById('fullName').value.trim(),
+        email: document.getElementById('email').value.trim(),
+        password: document.getElementById('password').value,
+        role: document.getElementById('role').value,
+        zone_id: document.getElementById('zoneId').value ? Number(document.getElementById('zoneId').value) : null,
+        contractor_id: document.getElementById('contractorId').value ? Number(document.getElementById('contractorId').value) : null
+      };
+      setMsg('Creating staff account...');
+      try {
+        const res = await fetch('/api/v1/admin/users', {
+          method: 'POST',
+          headers: getAuthHeaders(),
+          body: JSON.stringify(payload)
+        });
+        const data = await res.json();
+        if (!res.ok || !data.ok) {
+          setMsg(data.error || ('Create failed (' + res.status + ')'), true);
+          return;
+        }
+        document.getElementById('fullName').value = '';
+        document.getElementById('email').value = '';
+        document.getElementById('password').value = '';
+        setMsg('Created account for ' + data.user.email + ' (' + data.user.role + ').');
+        await loadUsers();
+      } catch (e) {
+        setMsg('Error creating staff: ' + e.message, true);
+      }
+    }
+
+    window.toggleUser = async function(userId, nextActive) {
+      try {
+        const res = await fetch('/api/v1/admin/users/' + userId, {
+          method: 'PATCH',
+          headers: getAuthHeaders(),
+          body: JSON.stringify({ is_active: nextActive })
+        });
+        const data = await res.json();
+        if (!res.ok || !data.ok) {
+          setMsg(data.error || 'Update failed', true);
+          return;
+        }
+        setMsg('Updated staff status.');
+        await loadUsers();
+      } catch (e) {
+        setMsg('Error updating staff: ' + e.message, true);
+      }
+    };
+
+    function escapeHtml(str) {
+      return String(str).replace(/[&<>"']/g, s => ({
+        '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+      }[s]));
+    }
+
+    document.getElementById('createBtn').addEventListener('click', createUser);
+    document.getElementById('refreshBtn').addEventListener('click', loadUsers);
+    if (savedToken) loadUsers();
+  </script>
+</body>
+</html>
