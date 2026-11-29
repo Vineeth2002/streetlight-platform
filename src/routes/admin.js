@@ -1,4 +1,4 @@
-const express = require('express');
+﻿const express = require('express');
 const bcrypt  = require('bcryptjs');
 const Joi     = require('joi');
 const router  = express.Router();
@@ -6,7 +6,6 @@ const db      = require('../../config/database');
 const logger  = require('../utils/logger');
 const { requireAuth, requireRole, auditLog } = require('../middleware/auth');
 
-// All admin routes require SUPER_ADMIN
 router.use(requireAuth);
 router.use(requireRole('SUPER_ADMIN'));
 
@@ -22,11 +21,11 @@ const createUserSchema = Joi.object({
   contractor_id: Joi.number().integer().optional().allow(null),
 });
 
-// ─── GET /api/v1/admin/users ──────────────────────────────────────────────────
 router.get('/users', async (req, res) => {
   try {
     const users = await db.manyOrNone(`
       SELECT u.user_id, u.full_name, u.email, u.role,
+             u.zone_id, u.contractor_id,
              u.is_active, u.last_login, u.created_at,
              z.zone_name, c.company_name
       FROM users u
@@ -41,7 +40,6 @@ router.get('/users', async (req, res) => {
   }
 });
 
-// ─── POST /api/v1/admin/users ─────────────────────────────────────────────────
 router.post('/users', async (req, res) => {
   const { error, value } = createUserSchema.validate(req.body);
   if (error) return res.status(400).json({ ok: false, error: error.details[0].message });
@@ -82,7 +80,6 @@ router.post('/users', async (req, res) => {
   }
 });
 
-// ─── PATCH /api/v1/admin/users/:id ───────────────────────────────────────────
 router.patch('/users/:id', async (req, res) => {
   const userId = parseInt(req.params.id);
   const { full_name, role, zone_id, contractor_id, is_active } = req.body;
@@ -93,15 +90,40 @@ router.patch('/users/:id', async (req, res) => {
     );
     if (!user) return res.status(404).json({ ok: false, error: 'User not found' });
 
-    await db.none(`
-      UPDATE users SET
-        full_name     = COALESCE($1, full_name),
-        role          = COALESCE($2, role),
-        zone_id       = $3,
-        contractor_id = $4,
-        is_active     = COALESCE($5, is_active)
-      WHERE user_id = $6
-    `, [full_name, role, zone_id || null, contractor_id || null, is_active, userId]);
+    const updates = [];
+    const params  = [];
+    let   idx     = 1;
+
+    if (full_name !== undefined) {
+      updates.push(`full_name = $${idx++}`);
+      params.push(full_name);
+    }
+    if (role !== undefined) {
+      updates.push(`role = $${idx++}`);
+      params.push(role);
+    }
+    if (zone_id !== undefined) {
+      updates.push(`zone_id = $${idx++}`);
+      params.push(zone_id || null);
+    }
+    if (contractor_id !== undefined) {
+      updates.push(`contractor_id = $${idx++}`);
+      params.push(contractor_id || null);
+    }
+    if (is_active !== undefined) {
+      updates.push(`is_active = $${idx++}`);
+      params.push(is_active);
+    }
+
+    if (!updates.length) {
+      return res.status(400).json({ ok: false, error: 'No fields to update' });
+    }
+
+    params.push(userId);
+    await db.none(
+      `UPDATE users SET ${updates.join(', ')} WHERE user_id = $${idx}`,
+      params
+    );
 
     await auditLog(req.user.user_id, 'USER_UPDATED', 'users', userId, true, { role, is_active }, req);
     res.json({ ok: true, message: 'User updated successfully' });
@@ -111,7 +133,6 @@ router.patch('/users/:id', async (req, res) => {
   }
 });
 
-// ─── DELETE /api/v1/admin/users/:id (deactivate only) ────────────────────────
 router.delete('/users/:id', async (req, res) => {
   const userId = parseInt(req.params.id);
   if (userId === req.user.user_id) {
@@ -126,7 +147,6 @@ router.delete('/users/:id', async (req, res) => {
   }
 });
 
-// ─── POST /api/v1/admin/users/:id/reset-password ─────────────────────────────
 router.post('/users/:id/reset-password', async (req, res) => {
   const userId = parseInt(req.params.id);
   const { new_password } = req.body;
@@ -143,7 +163,6 @@ router.post('/users/:id/reset-password', async (req, res) => {
   }
 });
 
-// ─── GET /api/v1/admin/audit-log ─────────────────────────────────────────────
 router.get('/audit-log', async (req, res) => {
   const limit = Math.min(parseInt(req.query.limit) || 50, 200);
   try {
