@@ -667,16 +667,18 @@ if(!window.SL_DEMO) {
 
 // ─── MAP ──────────────────────────────────────────────────────────────────────
 const map = L.map('map',{zoomControl:true}).setView(new Array(17.7199,83.2956),12);
-const primaryTiles = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}',{
+const primaryTiles = const baseTiles = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}',{
   subdomains:'abcd',attribution:'© OpenStreetMap © CARTO',maxZoom:19,
 }).addTo(map);
+let topoFallback = false; baseTiles.on('tileerror', () => { if (!topoFallback) { topoFallback = true; L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Topo_Map/MapServer/tile/{z}/{y}/{x}', { attribution: 'Tiles © Esri', maxZoom: 19 }).addTo(map); } });
 let osmFallbackAdded = false;
 primaryTiles.on('tileerror', () => {
   if (!osmFallbackAdded) {
     osmFallbackAdded = true;
-    L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}',{
+    const baseTiles = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}',{
       attribution:'© OpenStreetMap',maxZoom:19,
     }).addTo(map);
+let topoFallback = false; baseTiles.on('tileerror', () => { if (!topoFallback) { topoFallback = true; L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Topo_Map/MapServer/tile/{z}/{y}/{x}', { attribution: 'Tiles © Esri', maxZoom: 19 }).addTo(map); } });
   }
 });
 setTimeout(() => { if (map && typeof map.invalidateSize === 'function') map.invalidateSize(); }, 200);
@@ -2269,6 +2271,7 @@ async function loadCcamsAndWas() {
 </script>
 </body>
 </html>
+
 
 
 
