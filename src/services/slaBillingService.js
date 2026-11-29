@@ -14,8 +14,8 @@ function calcPenaltyA(luminaireWattage, daysOverdue) {
   return 2 * ((luminaireWattage / 1000) * CONSTANTS.BURN_HOURS_PER_DAY * daysOverdue * CONSTANTS.ENERGY_TARIFF);
 }
 
-function calcPenaltyB(daysOverdue, totalUnresolvedPoles) {
-  return CONSTANTS.DEMURRAGE_PER_POLE * daysOverdue * totalUnresolvedPoles;
+function calcPenaltyB(daysOverdue, unresolvedPoles = 1) {
+  return CONSTANTS.DEMURRAGE_PER_POLE * daysOverdue * unresolvedPoles;
 }
 
 async function runMonthlyBillingAudit(options = {}) {
@@ -24,6 +24,11 @@ async function runMonthlyBillingAudit(options = {}) {
   const monthLabel = billingMonth.toISOString().slice(0, 7);
 
   logger.info('SLA billing audit started', { monthLabel, dryRun });
+
+  // Catch any untouched overdue tickets before calculating penalties (unless dry-run)
+  if (!dryRun) {
+    await sweepStaleWorkOrders();
+  }
 
   const report = {
     monthLabel, dryRun,
@@ -71,7 +76,6 @@ async function runMonthlyBillingAudit(options = {}) {
     }
 
     for (const [contractorId, contractorData] of byContractor) {
-      const totalUnresolvedPoles = contractorData.orders.length;
       let contractorTotalPenalty = 0;
 
       for (const order of contractorData.orders) {
@@ -81,8 +85,9 @@ async function runMonthlyBillingAudit(options = {}) {
           const daysOverdue = Math.ceil(msOverdue / (1000 * 60 * 60 * 24));
           if (daysOverdue <= 0) continue;
 
-          const penaltyA    = calcPenaltyA(order.luminaire_wattage, daysOverdue);
-          const penaltyB    = calcPenaltyB(daysOverdue, totalUnresolvedPoles);
+          // Per-pole comparison: Energy recoupment vs ₹25/pole/day demurrage
+          const penaltyA     = calcPenaltyA(order.luminaire_wattage, daysOverdue);
+          const penaltyB     = calcPenaltyB(daysOverdue, 1);
           const finalPenalty = parseFloat(Math.max(penaltyA, penaltyB).toFixed(2));
           const penaltyType  = penaltyA >= penaltyB ? 'ENERGY' : 'DEMURRAGE';
 
@@ -127,7 +132,7 @@ async function runMonthlyBillingAudit(options = {}) {
   }
 }
 
-async function saveMonthlyGlowSnapshot(){
+async function saveMonthlyGlowSnapshot() {
   try {
     const lastMonth = new Date();
     lastMonth.setMonth(lastMonth.getMonth() - 1);
@@ -146,9 +151,9 @@ async function saveMonthlyGlowSnapshot(){
       LEFT JOIN contractors c ON c.assigned_zone_id=z.zone_id
       GROUP BY z.zone_id,z.zone_name,c.contractor_id,c.company_name,c.target_glow_rate
     `);
-    for(const zone of zones){
-      const glow   = parseFloat(zone.glow_rate_pct||0);
-      const target = parseFloat(zone.target_glow_rate||98);
+    for (const zone of zones) {
+      const glow   = parseFloat(zone.glow_rate_pct || 0);
+      const target = parseFloat(zone.target_glow_rate || 98);
       await db.none(`
         INSERT INTO monthly_glow_snapshots
           (snapshot_month,zone_id,zone_name,total_poles,
@@ -158,22 +163,16 @@ async function saveMonthlyGlowSnapshot(){
         ON CONFLICT (snapshot_month,zone_id) DO UPDATE
           SET glow_rate_pct=EXCLUDED.glow_rate_pct,
               met_target=EXCLUDED.met_target
-      `,[snapshotMonth,zone.zone_id,zone.zone_name,
-         parseInt(zone.total_poles||0),parseInt(zone.operational_poles||0),
-         glow,zone.contractor_id||null,zone.company_name||null,target,glow>=target]);
+      `, [snapshotMonth, zone.zone_id, zone.zone_name,
+          parseInt(zone.total_poles || 0), parseInt(zone.operational_poles || 0),
+          glow, zone.contractor_id || null, zone.company_name || null, target, glow >= target]);
     }
-    logger.info('Monthly glow snapshots saved',{month:snapshotMonth});
-  } catch(err){
-    logger.error('Glow snapshot failed',{error:err.message});
+    logger.info('Monthly glow snapshots saved', { month: snapshotMonth });
+  } catch (err) {
+    logger.error('Glow snapshot failed', { error: err.message });
   }
 }
 
-// ─── HOURLY SLA SWEEP ──────────────────────────────────────────────────────
-// Catches silent SLA breaches that no one has touched since they opened.
-// The DB trigger only fires on INSERT/UPDATE of work_orders — if a ticket
-// sits untouched past its deadline, nothing flips its status until this
-// sweep runs. Without this, a breach could go unnoticed and unpenalized
-// until the monthly billing audit finally looks at it.
 async function sweepStaleWorkOrders() {
   try {
     const stale = await db.manyOrNone(`
@@ -191,8 +190,6 @@ async function sweepStaleWorkOrders() {
         work_order_ids: stale.map(s => s.work_order_id),
       });
 
-      // Broadcast alert for each newly-breached order so live dashboards
-      // reflect it immediately instead of waiting for next poll
       const { broadcastAlert } = require('../websocket/wsServer');
       stale.forEach(s => {
         broadcastAlert('SLA_BREACH_DETECTED', {
@@ -220,17 +217,20 @@ function startBillingCron() {
   cron.schedule(schedule, async () => {
     logger.info('Billing cron triggered');
     try {
-      await resetMonthlyCounters();
-      await runMonthlyBillingAudit();
+      const lastMonth = new Date();
+      lastMonth.setMonth(lastMonth.getMonth() - 1);
+
+      // Audit closed month FIRST, save snapshot, send report, THEN reset MTD counters
+      await runMonthlyBillingAudit({ billingMonth: lastMonth });
       await saveMonthlyGlowSnapshot();
       await sendMonthlyReport();
+      await resetMonthlyCounters();
     } catch (err) {
       logger.error('Cron billing error', { error: err.message });
     }
   }, { scheduled: true, timezone: 'Asia/Kolkata' });
   logger.info('Billing cron registered', { schedule });
 
-  // Hourly sweep — catches silent SLA breaches between monthly audits
   const sweepSchedule = process.env.SLA_SWEEP_CRON_SCHEDULE || '0 * * * *';
   cron.schedule(sweepSchedule, async () => {
     const result = await sweepStaleWorkOrders();
