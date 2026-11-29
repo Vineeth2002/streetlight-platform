@@ -1864,6 +1864,77 @@ setInterval(liveUpdate,10000);
 checkCrisisStatus();
 setInterval(checkCrisisStatus, 15000); // poll every 15 seconds
 
+// ─── LIVE BACKEND SYNC + WEBSOCKET LISTENER ──────────────────────────────────
+async function syncFromLiveBackend() {
+  const token = localStorage.getItem('sl_token');
+  if (!token) return false;
+
+  try {
+    const [zonesRes, woRes] = await Promise.all([
+      fetch('/api/v1/poles/zones', { headers: { 'Authorization': 'Bearer ' + token } }),
+      fetch('/api/v1/work-orders?limit=100', { headers: { 'Authorization': 'Bearer ' + token } }),
+    ]);
+
+    const zonesJson = await zonesRes.json();
+    const woJson    = await woRes.json();
+
+    // Switch to real DB data automatically if real poles exist in Neon
+    if (zonesJson.ok && zonesJson.db_total_poles > 0 && Array.isArray(zonesJson.zones)) {
+      zoneData = zonesJson.zones.map(z => {
+        const meta = ZONES.find(m => m.id === z.zone_id) || ZONES[0];
+        return {
+          ...meta,
+          id: z.zone_id,
+          name: z.zone_name,
+          glow: parseFloat(z.glow_rate_pct || 100).toFixed(1),
+          faults: (parseInt(z.faulty_poles) || 0) + (parseInt(z.day_burn_poles) || 0),
+          penalty: 0,
+        };
+      });
+
+      if (woJson.ok && Array.isArray(woJson.data)) {
+        auditLog = woJson.data.map(mapDemoToAuditFormat);
+      }
+
+      renderZones();
+      renderAuditLog();
+      updateKPIs();
+      return true;
+    }
+  } catch (err) {
+    console.warn('[live-sync] Backend fetch skipped, using demo store:', err.message);
+  }
+  return false;
+}
+
+window.addEventListener('streetlight:live', (ev) => {
+  const { type, payload } = ev.detail || {};
+  if (!payload) return;
+
+  if (type === 'telemetry' && payload.diagnosis && payload.diagnosis.status !== 'NOMINAL') {
+    const d = payload.diagnosis;
+    const banner = document.getElementById('alert-banner');
+    const text   = document.getElementById('alert-text');
+    if (banner && text) {
+      text.textContent = `LIVE TELEMETRY [${d.severity}]: ${d.message}`;
+      banner.classList.add('show');
+    }
+    syncFromLiveBackend();
+  }
+
+  if (type === 'incident') {
+    const banner = document.getElementById('alert-banner');
+    const text   = document.getElementById('alert-text');
+    if (banner && text) {
+      text.textContent = `LIVE ALERT: ${payload.message || JSON.stringify(payload)}`;
+      banner.classList.add('show');
+    }
+    syncFromLiveBackend();
+  }
+});
+
+syncFromLiveBackend();
+
 // ─── SESSION TIMEOUT — 30 minutes inactivity ──────────────────────────────
 let sessionTimer;
 function resetSessionTimer(){
@@ -1882,3 +1953,4 @@ resetSessionTimer();
 </script>
 </body>
 </html>
+
