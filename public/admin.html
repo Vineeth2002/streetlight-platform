@@ -3,6 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
+<script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
 <title>GVMC — User Management</title>
 <style>
 *{margin:0;padding:0;box-sizing:border-box}
@@ -95,6 +96,39 @@ tr:hover td{background:rgba(79,195,247,0.05)}
     <div class="stat-card"><div class="stat-val" id="stat-admins">—</div><div class="stat-lbl">Admins</div></div>
   </div>
 
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:14px;margin-bottom:18px">
+    <!-- Bulk GIS Pole Import Card -->
+    <div style="background:#0d1420;border:1px solid #1e3a5f;border-radius:10px;padding:16px">
+      <div style="font-size:13px;font-weight:700;color:#4fc3f7;margin-bottom:6px">📡 Bulk Pole & CCMS GIS Import</div>
+      <div style="font-size:11px;color:#90a4ae;margin-bottom:10px">
+        Upload CSV/Excel with columns: <code>pole_number, ward_number, latitude, longitude, luminaire_wattage, wiring_type</code>
+      </div>
+      <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+        <input type="file" id="bulk-pole-file" accept=".csv,.xlsx,.xls" style="font-size:11px;color:#e0e6ff;flex:1">
+        <button class="btn btn-primary btn-sm" onclick="uploadBulkPoles()">Upload & Import</button>
+      </div>
+      <div id="bulk-import-status" style="font-size:11px;margin-top:8px;color:#00e676"></div>
+    </div>
+
+    <!-- Live CCMS Telemetry Simulator Card -->
+    <div style="background:#0d1420;border:1px solid #1e3a5f;border-radius:10px;padding:16px">
+      <div style="font-size:13px;font-weight:700;color:#ffab40;margin-bottom:6px">⚡ Live CCMS Fault Packet Injector</div>
+      <div style="font-size:11px;color:#90a4ae;margin-bottom:10px">
+        Send a real electrical telemetry packet to trigger auto-diagnosis, work order creation &amp; WebSocket alerts.
+      </div>
+      <div style="display:flex;gap:6px;flex-wrap:wrap">
+        <input type="text" id="sim-pole-num" value="VSP-N-00001" placeholder="Pole Number" style="background:#111827;border:1px solid #1e3a5f;border-radius:6px;padding:6px 10px;color:#e0e6ff;font-size:11px;width:130px">
+        <select id="sim-fault-type" style="background:#111827;border:1px solid #1e3a5f;border-radius:6px;padding:6px 10px;color:#e0e6ff;font-size:11px;flex:1">
+          <option value="DRIVER">Driver Failure (225V, 0A, Cab ON)</option>
+          <option value="LINE">Line Fault / Cut (0V, 0A, Cab ON)</option>
+          <option value="DAYBURN">Day Burning (230V, 0.45A, Cab OFF)</option>
+          <option value="NOMINAL">Nominal Healthy (230V, 0.32A, Cab ON)</option>
+        </select>
+        <button class="btn btn-primary btn-sm" onclick="sendSimulatedTelemetry()">Send Packet</button>
+      </div>
+      <div id="sim-telemetry-status" style="font-size:11px;margin-top:8px;color:#4fc3f7"></div>
+    </div>
+  </div>
   <div class="toolbar">
     <input type="text" class="search-box" id="search-box" placeholder="🔍 Search by name or email..." oninput="filterUsers(this.value)">
     <div style="font-size:11px;color:#546e8a" id="user-count"></div>
@@ -409,7 +443,88 @@ async function saveUser(){
       return;
     }
     closeModal();
-    loadUsers();
+    // ─── BULK GIS POLE IMPORT & LIVE TELEMETRY INJECTOR ──────────────────────────
+async function uploadBulkPoles() {
+  const fileInput = document.getElementById('bulk-pole-file');
+  const statusEl  = document.getElementById('bulk-import-status');
+  if (!fileInput.files || !fileInput.files.length) {
+    statusEl.style.color = '#ff5252';
+    statusEl.textContent = 'Please select a .csv or .xlsx file first.';
+    return;
+  }
+
+  statusEl.style.color = '#4fc3f7';
+  statusEl.textContent = 'Parsing file...';
+
+  try {
+    const data = await fileInput.files[0].arrayBuffer();
+    const wb   = XLSX.read(data);
+    const rows = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]]);
+
+    statusEl.textContent = `Uploading ${rows.length} poles...`;
+    const res = await fetch('/api/v1/poles/bulk-import', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': 'Bearer ' + token,
+      },
+      body: JSON.stringify({ poles: rows }),
+    });
+    const result = await res.json();
+    if (!result.ok) {
+      statusEl.style.color = '#ff5252';
+      statusEl.textContent = 'Import failed: ' + (result.error || 'Unknown error');
+      return;
+    }
+    statusEl.style.color = '#00e676';
+    statusEl.textContent = `Done! Inserted: ${result.inserted}, Updated: ${result.updated}, Failed: ${result.failed}`;
+  } catch (err) {
+    statusEl.style.color = '#ff5252';
+    statusEl.textContent = 'Error: ' + err.message;
+  }
+}
+
+async function sendSimulatedTelemetry() {
+  const poleNumber = document.getElementById('sim-pole-num').value.trim();
+  const mode       = document.getElementById('sim-fault-type').value;
+  const statusEl   = document.getElementById('sim-telemetry-status');
+
+  const payloads = {
+    DRIVER:  { pole_number: poleNumber, voltage_rms: 225, current_rms: 0,    active_power: 0,     power_factor: 0.9, cabinet_on: true },
+    LINE:    { pole_number: poleNumber, voltage_rms: 0,   current_rms: 0,    active_power: 0,     power_factor: 0.0, cabinet_on: true },
+    DAYBURN: { pole_number: poleNumber, voltage_rms: 230, current_rms: 0.45, active_power: 103.5, power_factor: 0.9, cabinet_on: false },
+    NOMINAL: { pole_number: poleNumber, voltage_rms: 230, current_rms: 0.32, active_power: 73.6,  power_factor: 0.95, cabinet_on: true },
+  };
+
+  statusEl.style.color = '#4fc3f7';
+  statusEl.textContent = 'Sending telemetry packet...';
+
+  try {
+    const res = await fetch('/api/v1/telemetry/node', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': 'Bearer ' + token,
+      },
+      body: JSON.stringify(payloads[mode]),
+    });
+    const result = await res.json();
+    if (!result.ok) {
+      statusEl.style.color = '#ff5252';
+      statusEl.textContent = result.error || 'Telemetry rejected';
+      return;
+    }
+    const diagText = result.diagnosis
+      ? `${result.diagnosis.recommendedFault || 'NOMINAL'} (${result.diagnosis.confidencePct || 100}% conf)`
+      : 'Stored (pole not yet in poles table)';
+    statusEl.style.color = '#00e676';
+    statusEl.textContent = `Ingested! Diagnosis: ${diagText}`;
+  } catch (err) {
+    statusEl.style.color = '#ff5252';
+    statusEl.textContent = 'Network error: ' + err.message;
+  }
+}
+loadUsers();
   } catch(err){
     showFormError('Network error. Please try again.');
   }
@@ -437,7 +552,88 @@ async function toggleUserStatus(userId, isActive){
       const data = await res.json();
       if(!data.ok){ alert(data.error || 'Failed to activate user.'); return; }
     }
-    loadUsers();
+    // ─── BULK GIS POLE IMPORT & LIVE TELEMETRY INJECTOR ──────────────────────────
+async function uploadBulkPoles() {
+  const fileInput = document.getElementById('bulk-pole-file');
+  const statusEl  = document.getElementById('bulk-import-status');
+  if (!fileInput.files || !fileInput.files.length) {
+    statusEl.style.color = '#ff5252';
+    statusEl.textContent = 'Please select a .csv or .xlsx file first.';
+    return;
+  }
+
+  statusEl.style.color = '#4fc3f7';
+  statusEl.textContent = 'Parsing file...';
+
+  try {
+    const data = await fileInput.files[0].arrayBuffer();
+    const wb   = XLSX.read(data);
+    const rows = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]]);
+
+    statusEl.textContent = `Uploading ${rows.length} poles...`;
+    const res = await fetch('/api/v1/poles/bulk-import', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': 'Bearer ' + token,
+      },
+      body: JSON.stringify({ poles: rows }),
+    });
+    const result = await res.json();
+    if (!result.ok) {
+      statusEl.style.color = '#ff5252';
+      statusEl.textContent = 'Import failed: ' + (result.error || 'Unknown error');
+      return;
+    }
+    statusEl.style.color = '#00e676';
+    statusEl.textContent = `Done! Inserted: ${result.inserted}, Updated: ${result.updated}, Failed: ${result.failed}`;
+  } catch (err) {
+    statusEl.style.color = '#ff5252';
+    statusEl.textContent = 'Error: ' + err.message;
+  }
+}
+
+async function sendSimulatedTelemetry() {
+  const poleNumber = document.getElementById('sim-pole-num').value.trim();
+  const mode       = document.getElementById('sim-fault-type').value;
+  const statusEl   = document.getElementById('sim-telemetry-status');
+
+  const payloads = {
+    DRIVER:  { pole_number: poleNumber, voltage_rms: 225, current_rms: 0,    active_power: 0,     power_factor: 0.9, cabinet_on: true },
+    LINE:    { pole_number: poleNumber, voltage_rms: 0,   current_rms: 0,    active_power: 0,     power_factor: 0.0, cabinet_on: true },
+    DAYBURN: { pole_number: poleNumber, voltage_rms: 230, current_rms: 0.45, active_power: 103.5, power_factor: 0.9, cabinet_on: false },
+    NOMINAL: { pole_number: poleNumber, voltage_rms: 230, current_rms: 0.32, active_power: 73.6,  power_factor: 0.95, cabinet_on: true },
+  };
+
+  statusEl.style.color = '#4fc3f7';
+  statusEl.textContent = 'Sending telemetry packet...';
+
+  try {
+    const res = await fetch('/api/v1/telemetry/node', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': 'Bearer ' + token,
+      },
+      body: JSON.stringify(payloads[mode]),
+    });
+    const result = await res.json();
+    if (!result.ok) {
+      statusEl.style.color = '#ff5252';
+      statusEl.textContent = result.error || 'Telemetry rejected';
+      return;
+    }
+    const diagText = result.diagnosis
+      ? `${result.diagnosis.recommendedFault || 'NOMINAL'} (${result.diagnosis.confidencePct || 100}% conf)`
+      : 'Stored (pole not yet in poles table)';
+    statusEl.style.color = '#00e676';
+    statusEl.textContent = `Ingested! Diagnosis: ${diagText}`;
+  } catch (err) {
+    statusEl.style.color = '#ff5252';
+    statusEl.textContent = 'Network error: ' + err.message;
+  }
+}
+loadUsers();
   } catch(err){
     alert('Network error. Please try again.');
   }
@@ -506,7 +702,89 @@ function resetSessionTimer(){
 resetSessionTimer();
 
 // ─── INIT ─────────────────────────────────────────────────────────────────────
+// ─── BULK GIS POLE IMPORT & LIVE TELEMETRY INJECTOR ──────────────────────────
+async function uploadBulkPoles() {
+  const fileInput = document.getElementById('bulk-pole-file');
+  const statusEl  = document.getElementById('bulk-import-status');
+  if (!fileInput.files || !fileInput.files.length) {
+    statusEl.style.color = '#ff5252';
+    statusEl.textContent = 'Please select a .csv or .xlsx file first.';
+    return;
+  }
+
+  statusEl.style.color = '#4fc3f7';
+  statusEl.textContent = 'Parsing file...';
+
+  try {
+    const data = await fileInput.files[0].arrayBuffer();
+    const wb   = XLSX.read(data);
+    const rows = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]]);
+
+    statusEl.textContent = `Uploading ${rows.length} poles...`;
+    const res = await fetch('/api/v1/poles/bulk-import', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': 'Bearer ' + token,
+      },
+      body: JSON.stringify({ poles: rows }),
+    });
+    const result = await res.json();
+    if (!result.ok) {
+      statusEl.style.color = '#ff5252';
+      statusEl.textContent = 'Import failed: ' + (result.error || 'Unknown error');
+      return;
+    }
+    statusEl.style.color = '#00e676';
+    statusEl.textContent = `Done! Inserted: ${result.inserted}, Updated: ${result.updated}, Failed: ${result.failed}`;
+  } catch (err) {
+    statusEl.style.color = '#ff5252';
+    statusEl.textContent = 'Error: ' + err.message;
+  }
+}
+
+async function sendSimulatedTelemetry() {
+  const poleNumber = document.getElementById('sim-pole-num').value.trim();
+  const mode       = document.getElementById('sim-fault-type').value;
+  const statusEl   = document.getElementById('sim-telemetry-status');
+
+  const payloads = {
+    DRIVER:  { pole_number: poleNumber, voltage_rms: 225, current_rms: 0,    active_power: 0,     power_factor: 0.9, cabinet_on: true },
+    LINE:    { pole_number: poleNumber, voltage_rms: 0,   current_rms: 0,    active_power: 0,     power_factor: 0.0, cabinet_on: true },
+    DAYBURN: { pole_number: poleNumber, voltage_rms: 230, current_rms: 0.45, active_power: 103.5, power_factor: 0.9, cabinet_on: false },
+    NOMINAL: { pole_number: poleNumber, voltage_rms: 230, current_rms: 0.32, active_power: 73.6,  power_factor: 0.95, cabinet_on: true },
+  };
+
+  statusEl.style.color = '#4fc3f7';
+  statusEl.textContent = 'Sending telemetry packet...';
+
+  try {
+    const res = await fetch('/api/v1/telemetry/node', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': 'Bearer ' + token,
+      },
+      body: JSON.stringify(payloads[mode]),
+    });
+    const result = await res.json();
+    if (!result.ok) {
+      statusEl.style.color = '#ff5252';
+      statusEl.textContent = result.error || 'Telemetry rejected';
+      return;
+    }
+    const diagText = result.diagnosis
+      ? `${result.diagnosis.recommendedFault || 'NOMINAL'} (${result.diagnosis.confidencePct || 100}% conf)`
+      : 'Stored (pole not yet in poles table)';
+    statusEl.style.color = '#00e676';
+    statusEl.textContent = `Ingested! Diagnosis: ${diagText}`;
+  } catch (err) {
+    statusEl.style.color = '#ff5252';
+    statusEl.textContent = 'Network error: ' + err.message;
+  }
+}
 loadUsers();
 </script>
 </body>
 </html>
+
