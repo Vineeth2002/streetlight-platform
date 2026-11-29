@@ -667,14 +667,14 @@ if(!window.SL_DEMO) {
 
 // ─── MAP ──────────────────────────────────────────────────────────────────────
 const map = L.map('map',{zoomControl:true}).setView(new Array(17.7199,83.2956),12);
-const primaryTiles = L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{
+const primaryTiles = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}',{
   subdomains:'abcd',attribution:'© OpenStreetMap © CARTO',maxZoom:19,
 }).addTo(map);
 let osmFallbackAdded = false;
 primaryTiles.on('tileerror', () => {
   if (!osmFallbackAdded) {
     osmFallbackAdded = true;
-    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{
+    L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}',{
       attribution:'© OpenStreetMap',maxZoom:19,
     }).addTo(map);
   }
@@ -2269,6 +2269,7 @@ async function loadCcamsAndWas() {
 </script>
 </body>
 </html>
+
 
 
 

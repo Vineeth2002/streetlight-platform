@@ -414,7 +414,7 @@ let mapInit=false;
 function renderMap(){
   if(mapInit) return; mapInit=true;
   const map=L.map('zone-map').setView(zoneCoords,13);
-  L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{subdomains:'abcd',attribution:'© OpenStreetMap © CARTO',maxZoom:19}).addTo(map); setTimeout(() => map.invalidateSize(), 200);
+  L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}',{subdomains:'abcd',attribution:'© OpenStreetMap © CARTO',maxZoom:19}).addTo(map); setTimeout(() => map.invalidateSize(), 200);
   workOrders.slice(0,8).forEach(w=>{
     const lat=zoneCoords[0]+(Math.random()-.5)*0.06;
     const lng=zoneCoords[1]+(Math.random()-.5)*0.06;
@@ -684,6 +684,7 @@ loadData();
 </script>
 </body>
 </html>
+
 
 
 

@@ -51,7 +51,7 @@ app.use(helmet({
       scriptSrc:   ["'self'", "'unsafe-inline'", "'unsafe-eval'", 'cdn.jsdelivr.net'],
       scriptSrcAttr: ["'unsafe-inline'"],
       styleSrc:    ["'self'", "'unsafe-inline'", 'cdn.jsdelivr.net'],
-      imgSrc:      ["'self'", 'data:', '*.openstreetmap.org', '*.tile.openstreetmap.org', '*.basemaps.cartocdn.com', '*.openfreemap.org', 'blob:'],
+      imgSrc:      ["'self'", 'data:', '*.arcgisonline.com', '*.openstreetmap.org', '*.tile.openstreetmap.org', '*.basemaps.cartocdn.com', '*.openfreemap.org', 'blob:'],
       connectSrc:  ["'self'", 'ws:', 'wss:', 'https://cdn.jsdelivr.net'],
       fontSrc:     ["'self'", 'cdn.jsdelivr.net'],
       objectSrc:   ["'none'"],
@@ -328,6 +328,7 @@ async function start() {
 }
 
 start();
+
 
 
 
