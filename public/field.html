@@ -1,4 +1,4 @@
-<!DOCTYPE html>
+﻿<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="UTF-8">
@@ -418,7 +418,7 @@ function updateStats(){
 async function startJob(id){
   showToast('Starting job...');
   try {
-    await fetch(`/api/v1/work-orders/${id}/status`, {
+    await fetch(`/api/v1/work-orders/${id}`, {
       method: 'PATCH',
       headers: {
         'Content-Type': 'application/json',
@@ -457,7 +457,7 @@ async function submitResolve(){
   closeModal();
 
   try {
-    await fetch(`/api/v1/work-orders/${currentResolveId}/status`, {
+    await fetch(`/api/v1/work-orders/${currentResolveId}`, {
       method: 'PATCH',
       headers: {
         'Content-Type': 'application/json',
