@@ -1,4 +1,4 @@
-CREATE OR REPLACE FUNCTION fn_set_sla_deadline()
+﻿CREATE OR REPLACE FUNCTION fn_set_sla_deadline()
 RETURNS TRIGGER LANGUAGE plpgsql AS $$
 BEGIN
     NEW.sla_deadline := NEW.reported_timestamp + INTERVAL '48 hours';
@@ -74,7 +74,7 @@ BEGIN
         WHERE pole_id = NEW.pole_id
           AND current_status IN ('FAULTY','DAY_BURN','NO_SIGNAL');
     ELSIF NEW.ticket_status IN ('PENDING','ASSIGNED','IN_PROGRESS','SLA_VIOLATED')
-          AND OLD.ticket_status = 'PENDING' THEN
+          AND (TG_OP = 'INSERT' OR OLD.ticket_status = 'PENDING') THEN
         IF NEW.fault_category IN ('DRIVER_FAULT','LINE_FAULT','PHYSICAL_DAMAGE','CABLE_THEFT') THEN
             UPDATE poles SET current_status = 'FAULTY'   WHERE pole_id = NEW.pole_id;
         ELSIF NEW.fault_category = 'DAY_BURNING_FAULT' THEN

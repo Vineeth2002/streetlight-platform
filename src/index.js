@@ -1,4 +1,4 @@
-'use strict';
+﻿'use strict';
 require('dotenv').config();
 
 const express      = require('express');
@@ -15,7 +15,7 @@ const { initWsServer, getStats } = require('./websocket/wsServer');
 const { startBillingCron } = require('./services/slaBillingService');
 const { requireAuth, requireRole } = require('./middleware/auth');
 
-// ─── Validate required environment variables ──────────────────────────────────
+// â”€â”€â”€ Validate required environment variables â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 const REQUIRED_ENV = [
   'DB_HOST','DB_PORT','DB_NAME','DB_USER','DB_PASSWORD','JWT_SECRET'
 ];
@@ -30,20 +30,20 @@ const NODE_ENV  = process.env.NODE_ENV || 'development';
 const CITY_NAME = process.env.CITY_NAME || 'Visakhapatnam';
 const TOTAL_POLES = parseInt(process.env.TOTAL_POLES) || 200000;
 
-// ─── Express app ──────────────────────────────────────────────────────────────
+// â”€â”€â”€ Express app â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 const app = express();
 // Trust Render's proxy
 // Trust Render's proxy chain. Render sits behind Cloudflare's edge plus its
-// own internal routing layer — more than one hop, and the exact count isn't
-// documented/guaranteed — so trusting a fixed hop count (`1`) was resolving
+// own internal routing layer â€” more than one hop, and the exact count isn't
+// documented/guaranteed â€” so trusting a fixed hop count (`1`) was resolving
 // req.ip to an internal Render IP that varied between requests, silently
 // breaking both the brute-force lockout and the general rate limiter (both
 // key off req.ip). `true` trusts the whole X-Forwarded-For chain and takes
 // the leftmost (original client) address, which is correct for any PaaS
 // where all traffic is guaranteed to arrive via the platform's own edge.
-app.set('trust proxy', true);
+app.set('trust proxy', 2);
 
-// ─── Security headers ─────────────────────────────────────────────────────────
+// â”€â”€â”€ Security headers â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 app.use(helmet({
   contentSecurityPolicy: {
     directives: {
@@ -61,7 +61,7 @@ app.use(helmet({
   crossOriginEmbedderPolicy: false,
 }));
 
-// ─── CORS ─────────────────────────────────────────────────────────────────────
+// â”€â”€â”€ CORS â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 const allowedOrigins = NODE_ENV === 'production'
   ? (process.env.ALLOWED_ORIGINS || '').split(',').filter(Boolean)
   : ['http://localhost:3000', 'http://127.0.0.1:3000'];
@@ -79,17 +79,17 @@ app.use(cors({
   allowedHeaders: ['Content-Type','Authorization','X-API-Key'],
 }));
 
-// ─── Body parsing ─────────────────────────────────────────────────────────────
+// â”€â”€â”€ Body parsing â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 app.use(express.json({ limit: '1mb' }));
 app.use(express.urlencoded({ extended: false, limit: '1mb' }));
 
-// ─── HTTP logging ─────────────────────────────────────────────────────────────
+// â”€â”€â”€ HTTP logging â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 app.use(morgan('combined', {
   stream: { write: (msg) => logger.info(msg.trim(), { source: 'http' }) },
   skip:   (req) => req.path === '/health',
 }));
 
-// ─── Rate limiting ────────────────────────────────────────────────────────────
+// â”€â”€â”€ Rate limiting â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 // Global rate limit
 app.use(rateLimit({
   windowMs: parseInt(process.env.RATE_LIMIT_WINDOW_MS) || 60000,
@@ -106,14 +106,14 @@ app.use('/api/v1/auth/login', rateLimit({
   message:  { ok: false, error: 'Too many login attempts. Try again later.' },
 }));
 
-// ─── Static files ─────────────────────────────────────────────────────────────
+// â”€â”€â”€ Static files â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 app.use(express.static(path.join(__dirname, '../public'), {
-  index: false, // Don't auto-serve index.html — we control routing
+  index: false, // Don't auto-serve index.html â€” we control routing
   etag:  true,
   maxAge: NODE_ENV === 'production' ? '1d' : 0,
 }));
 
-// ─── Serve login page at root if not authenticated ────────────────────────────
+// â”€â”€â”€ Serve login page at root if not authenticated â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 app.get('/', (req, res) => {
   res.sendFile(path.join(__dirname, '../public/login.html'));
 });
@@ -126,7 +126,7 @@ HTML_PAGES.forEach(page => {
   });
 });
 
-// ─── Health check ─────────────────────────────────────────────────────────────
+// â”€â”€â”€ Health check â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 app.get('/health', async (req, res) => {
   let dbStatus = 'connected';
   try {
@@ -148,7 +148,7 @@ app.get('/health', async (req, res) => {
   });
 });
 
-// ─── Routes ───────────────────────────────────────────────────────────────────
+// â”€â”€â”€ Routes â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 const authRoutes        = require('./routes/auth');
 const adminRoutes       = require('./routes/admin');
 const polesRoutes       = require('./routes/poles');
@@ -170,7 +170,7 @@ app.use('/api/v1/telemetry',   telemetryRoutes);
 app.use('/api/v1/attachments', attachmentRoutes);
 app.use('/api/v1/billing',     billingRoutes);
 
-// ─── API info ─────────────────────────────────────────────────────────────────
+// â”€â”€â”€ API info â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 app.get('/api/v1', (req, res) => {
   res.json({
     service:  'Municipal Infrastructure Asset Intelligence Platform',
@@ -230,16 +230,16 @@ app.get('/api/v1', (req, res) => {
   });
 });
 
-// ─── 404 handler ──────────────────────────────────────────────────────────────
+// â”€â”€â”€ 404 handler â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 app.use((req, res) => {
   if (req.path.startsWith('/api/')) {
     return res.status(404).json({ ok: false, error: `Not found: ${req.method} ${req.path}` });
   }
-  // Non-API 404 — redirect to login
+  // Non-API 404 â€” redirect to login
   res.redirect('/login.html');
 });
 
-// ─── Global error handler ─────────────────────────────────────────────────────
+// â”€â”€â”€ Global error handler â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 app.use((err, req, res, next) => {
   logger.error('Unhandled error', {
     error:  err.message,
@@ -258,7 +258,7 @@ app.use((err, req, res, next) => {
   });
 });
 
-// ─── Server startup ───────────────────────────────────────────────────────────
+// â”€â”€â”€ Server startup â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 async function start() {
   try {
     // Test DB connection
@@ -277,20 +277,20 @@ async function start() {
 
     // Start listening
     server.listen(PORT, () => {
-      logger.info('═══════════════════════════════════════');
+      logger.info('â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•');
       logger.info(` Municipal Infrastructure Asset Intelligence Platform`);
-      logger.info(` Module: Streetlight — ${CITY_NAME}`);
+      logger.info(` Module: Streetlight â€” ${CITY_NAME}`);
       logger.info(` Poles: ${TOTAL_POLES.toLocaleString('en-IN')}  |  Port: ${PORT}`);
       logger.info(` Dashboard: http://localhost:${PORT}`);
       logger.info(`    API:     http://localhost:${PORT}/api/v1`);
       logger.info(`    Health:  http://localhost:${PORT}/health`);
       logger.info(` Environment: ${NODE_ENV}`);
-      logger.info('═══════════════════════════════════════');
+      logger.info('â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•');
     });
 
-    // ─── Graceful shutdown ────────────────────────────────────────────────────
+    // â”€â”€â”€ Graceful shutdown â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
     const shutdown = async (signal) => {
-      logger.info(`${signal} received — shutting down gracefully`);
+      logger.info(`${signal} received â€” shutting down gracefully`);
       server.close(async () => {
         try {
           await db.$pool.end();

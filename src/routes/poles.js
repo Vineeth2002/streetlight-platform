@@ -1,14 +1,12 @@
-const express = require('express');
+﻿const express = require('express');
 const router  = express.Router();
 const Joi     = require('joi');
 const db      = require('../../config/database');
 const logger  = require('../utils/logger');
 const { requireAuth, requireRole, auditLog } = require('../middleware/auth');
 
-// ─── Protect ALL pole routes ──────────────────────────────────────────────────
 router.use(requireAuth);
 
-// ─── Validation schemas ───────────────────────────────────────────────────────
 const createPoleSchema = Joi.object({
   pole_number:       Joi.string().max(30).required(),
   cabinet_id:        Joi.number().integer().required(),
@@ -33,7 +31,6 @@ const updatePoleSchema = Joi.object({
   last_maintenance:  Joi.string().isoDate().optional().allow(null),
 });
 
-// ─── GET /api/v1/poles/zones — Zone glow rates ───────────────────────────────
 router.get('/zones', async (req, res) => {
   try {
     const zones = await db.manyOrNone(`
@@ -61,7 +58,6 @@ router.get('/zones', async (req, res) => {
   }
 });
 
-// ─── GET /api/v1/poles/glow-history ──────────────────────────────────────────
 router.get('/glow-history', async (req, res) => {
   try {
     const months = parseInt(req.query.months) || 12;
@@ -100,12 +96,6 @@ router.get('/glow-history', async (req, res) => {
   }
 });
 
-// ─── POST /api/v1/poles/crisis-status/simulate ───────────────────────────────
-// SUPER_ADMIN ONLY — manually simulates a crisis tier for demo/testing
-// purposes, WITHOUT touching real data. This lets officials SEE what
-// War Room looks like without needing a real disaster or fake SQL rows.
-// This is purely a frontend display simulation — it does NOT create
-// fake work_orders or poles in the database.
 router.post('/crisis-status/simulate',
   requireRole('SUPER_ADMIN'),
   async (req, res) => {
@@ -196,16 +186,6 @@ router.post('/crisis-status/simulate',
   }
 );
 
-// ─── GET /api/v1/poles/crisis-status ─────────────────────────────────────────
-// Checks ALL crisis patterns and returns a combined, tiered assessment.
-// Each pattern is independently sufficient — a single life-safety hazard
-// or comms blackout cluster triggers War Room even if zone-wide percentages
-// look normal. This reflects real disaster response: you don't wait for
-// multiple conditions to stack before treating a downed wire seriously.
-//
-// IMPORTANT: This route is defined BEFORE /:id below, so Express matches
-// this exact path first — otherwise "crisis-status" would be caught by
-// the /:id route and treated as an invalid pole ID.
 router.get('/crisis-status', async (req, res) => {
   try {
     const [
@@ -305,7 +285,43 @@ router.get('/crisis-status', async (req, res) => {
   }
 });
 
-// ─── GET /api/v1/poles — List poles ──────────────────────────────────────────
+router.get('/search/:query', async (req, res) => {
+  try {
+    const query = req.params.query.trim();
+    if (query.length < 2) {
+      return res.status(400).json({ ok: false, error: 'Search query too short' });
+    }
+
+    const params = [`%${query}%`];
+    let zoneFilter = '';
+    if (['GVMC_EE', 'FIELD_ENGINEER'].includes(req.user.role) && req.user.zone_id) {
+      zoneFilter = 'AND w.zone_id = $2';
+      params.push(req.user.zone_id);
+    }
+
+    const poles = await db.manyOrNone(`
+      SELECT p.pole_id, p.pole_number, p.current_status,
+             p.luminaire_wattage, p.wiring_type,
+             ST_Y(p.geolocation::geometry) AS latitude,
+             ST_X(p.geolocation::geometry) AS longitude,
+             z.zone_name, w.ward_number
+      FROM poles p
+      JOIN junction_boxes jb ON p.cabinet_id = jb.cabinet_id
+      JOIN wards w ON jb.ward_id = w.ward_id
+      JOIN zones z ON w.zone_id = z.zone_id
+      WHERE (p.pole_number ILIKE $1 OR p.road_name ILIKE $1)
+        ${zoneFilter}
+      ORDER BY p.pole_number
+      LIMIT 20
+    `, params);
+
+    res.json({ ok: true, count: poles.length, data: poles });
+  } catch (err) {
+    logger.error('Pole search error', { error: err.message });
+    res.status(500).json({ ok: false, error: 'Internal server error' });
+  }
+});
+
 router.get('/', async (req, res) => {
   try {
     const limit    = Math.min(parseInt(req.query.limit)  || 50, 500);
@@ -319,7 +335,7 @@ router.get('/', async (req, res) => {
     const params     = [];
     let   idx        = 1;
 
-    if (req.user.role === 'GVMC_EE' && req.user.zone_id) {
+    if (['GVMC_EE', 'FIELD_ENGINEER'].includes(req.user.role) && req.user.zone_id) {
       conditions.push(`w.zone_id = $${idx++}`);
       params.push(req.user.zone_id);
     } else if (zoneId) {
@@ -372,7 +388,6 @@ router.get('/', async (req, res) => {
   }
 });
 
-// ─── GET /api/v1/poles/:id ────────────────────────────────────────────────────
 router.get('/:id', async (req, res) => {
   try {
     const pole = await db.oneOrNone(`
@@ -393,7 +408,7 @@ router.get('/:id', async (req, res) => {
 
     if (!pole) return res.status(404).json({ ok: false, error: 'Pole not found' });
 
-    if (req.user.role === 'GVMC_EE' &&
+    if (['GVMC_EE', 'FIELD_ENGINEER'].includes(req.user.role) &&
         req.user.zone_id &&
         pole.zone_id !== req.user.zone_id) {
       return res.status(403).json({ ok: false, error: 'Access denied' });
@@ -406,7 +421,6 @@ router.get('/:id', async (req, res) => {
   }
 });
 
-// ─── POST /api/v1/poles — Add new pole ───────────────────────────────────────
 router.post('/',
   requireRole('SUPER_ADMIN', 'GVMC_COMMISSIONER', 'GVMC_EE'),
   async (req, res) => {
@@ -423,12 +437,19 @@ router.post('/',
         });
       }
 
-      const cabinet = await db.oneOrNone(
-        'SELECT cabinet_id FROM junction_boxes WHERE cabinet_id = $1',
-        [value.cabinet_id]
-      );
+      const cabinet = await db.oneOrNone(`
+        SELECT jb.cabinet_id, w.zone_id
+        FROM junction_boxes jb
+        JOIN wards w ON jb.ward_id = w.ward_id
+        WHERE jb.cabinet_id = $1
+      `, [value.cabinet_id]);
+
       if (!cabinet) {
         return res.status(404).json({ ok: false, error: 'Junction box not found' });
+      }
+
+      if (req.user.role === 'GVMC_EE' && req.user.zone_id && cabinet.zone_id !== req.user.zone_id) {
+        return res.status(403).json({ ok: false, error: 'Access denied for this zone' });
       }
 
       const pole = await db.one(`
@@ -463,7 +484,6 @@ router.post('/',
   }
 );
 
-// ─── PATCH /api/v1/poles/:id — Update pole ───────────────────────────────────
 router.patch('/:id',
   requireRole('SUPER_ADMIN', 'GVMC_COMMISSIONER', 'GVMC_EE'),
   async (req, res) => {
@@ -471,10 +491,19 @@ router.patch('/:id',
     if (error) return res.status(400).json({ ok: false, error: error.details[0].message });
 
     try {
-      const pole = await db.oneOrNone(
-        'SELECT pole_id FROM poles WHERE pole_id = $1', [parseInt(req.params.id)]
-      );
+      const pole = await db.oneOrNone(`
+        SELECT p.pole_id, w.zone_id
+        FROM poles p
+        JOIN junction_boxes jb ON p.cabinet_id = jb.cabinet_id
+        JOIN wards w ON jb.ward_id = w.ward_id
+        WHERE p.pole_id = $1
+      `, [parseInt(req.params.id)]);
+
       if (!pole) return res.status(404).json({ ok: false, error: 'Pole not found' });
+
+      if (req.user.role === 'GVMC_EE' && req.user.zone_id && pole.zone_id !== req.user.zone_id) {
+        return res.status(403).json({ ok: false, error: 'Access denied for this zone' });
+      }
 
       const updates = [];
       const params  = [];
@@ -526,7 +555,6 @@ router.patch('/:id',
   }
 );
 
-// ─── DELETE /api/v1/poles/:id — Decommission pole ────────────────────────────
 router.delete('/:id',
   requireRole('SUPER_ADMIN', 'GVMC_COMMISSIONER'),
   async (req, res) => {
@@ -562,36 +590,5 @@ router.delete('/:id',
     }
   }
 );
-
-// ─── GET /api/v1/poles/search/:query ─────────────────────────────────────────
-router.get('/search/:query', async (req, res) => {
-  try {
-    const query = req.params.query.trim();
-    if (query.length < 2) {
-      return res.status(400).json({ ok: false, error: 'Search query too short' });
-    }
-
-    const poles = await db.manyOrNone(`
-      SELECT p.pole_id, p.pole_number, p.current_status,
-             p.luminaire_wattage, p.wiring_type,
-             ST_Y(p.geolocation::geometry) AS latitude,
-             ST_X(p.geolocation::geometry) AS longitude,
-             z.zone_name, w.ward_number
-      FROM poles p
-      JOIN junction_boxes jb ON p.cabinet_id = jb.cabinet_id
-      JOIN wards w ON jb.ward_id = w.ward_id
-      JOIN zones z ON w.zone_id = z.zone_id
-      WHERE p.pole_number ILIKE $1
-         OR p.road_name   ILIKE $1
-      ORDER BY p.pole_number
-      LIMIT 20
-    `, [`%${query}%`]);
-
-    res.json({ ok: true, count: poles.length, data: poles });
-  } catch (err) {
-    logger.error('Pole search error', { error: err.message });
-    res.status(500).json({ ok: false, error: 'Internal server error' });
-  }
-});
 
 module.exports = router;

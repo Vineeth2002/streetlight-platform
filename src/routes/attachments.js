@@ -1,14 +1,12 @@
-const express = require('express');
+﻿const express = require('express');
 const router  = express.Router();
 const Joi     = require('joi');
 const db      = require('../../config/database');
 const logger  = require('../utils/logger');
 const { requireAuth, requireRole, auditLog } = require('../middleware/auth');
 
-// ─── Protect ALL attachment routes ────────────────────────────────────────────
 router.use(requireAuth);
 
-// ─── Validation schemas ───────────────────────────────────────────────────────
 const createSchema = Joi.object({
   pole_id:            Joi.number().integer().required(),
   sensor_type:        Joi.string().max(60).required(),
@@ -28,7 +26,39 @@ const updateSchema = Joi.object({
   config_json:      Joi.object().optional().allow(null),
 });
 
-// ─── GET /api/v1/attachments ──────────────────────────────────────────────────
+router.get('/types/summary',
+  requireRole('SUPER_ADMIN', 'GVMC_COMMISSIONER', 'GVMC_EE'),
+  async (req, res) => {
+    try {
+      const params = [];
+      let whereClause = '';
+      if (req.user.role === 'GVMC_EE' && req.user.zone_id) {
+        whereClause = 'WHERE w.zone_id = $1';
+        params.push(req.user.zone_id);
+      }
+
+      const summary = await db.manyOrNone(`
+        SELECT a.sensor_type,
+               COUNT(*) AS total,
+               COUNT(*) FILTER(WHERE a.status='ACTIVE') AS active,
+               COUNT(*) FILTER(WHERE a.status='FAULTY') AS faulty,
+               COUNT(*) FILTER(WHERE a.status='INACTIVE') AS inactive
+        FROM smart_city_attachments a
+        JOIN poles p ON a.pole_id = p.pole_id
+        JOIN junction_boxes jb ON p.cabinet_id = jb.cabinet_id
+        JOIN wards w ON jb.ward_id = w.ward_id
+        ${whereClause}
+        GROUP BY a.sensor_type
+        ORDER BY total DESC
+      `, params);
+      res.json({ ok: true, data: summary });
+    } catch (err) {
+      logger.error('Attachment summary error', { error: err.message });
+      res.status(500).json({ ok: false, error: 'Internal server error' });
+    }
+  }
+);
+
 router.get('/', async (req, res) => {
   try {
     const limit       = Math.min(parseInt(req.query.limit) || 50, 200);
@@ -41,8 +71,7 @@ router.get('/', async (req, res) => {
     const params     = [];
     let   idx        = 1;
 
-    // EE sees only their zone
-    if (req.user.role === 'GVMC_EE' && req.user.zone_id) {
+    if (['GVMC_EE', 'FIELD_ENGINEER'].includes(req.user.role) && req.user.zone_id) {
       conditions.push(`w.zone_id = $${idx++}`);
       params.push(req.user.zone_id);
     }
@@ -90,21 +119,27 @@ router.get('/', async (req, res) => {
   }
 });
 
-// ─── GET /api/v1/attachments/pole/:pole_id ────────────────────────────────────
 router.get('/pole/:pole_id', async (req, res) => {
   try {
+    const params = [parseInt(req.params.pole_id)];
+    let zoneFilter = '';
+    if (['GVMC_EE', 'FIELD_ENGINEER'].includes(req.user.role) && req.user.zone_id) {
+      zoneFilter = 'AND w.zone_id = $2';
+      params.push(req.user.zone_id);
+    }
+
     const rows = await db.manyOrNone(`
       SELECT a.*,
              p.pole_number,
-             z.zone_name, w.ward_number
+             z.zone_id, z.zone_name, w.ward_number
       FROM smart_city_attachments a
       JOIN poles p ON a.pole_id = p.pole_id
       JOIN junction_boxes jb ON p.cabinet_id = jb.cabinet_id
       JOIN wards w ON jb.ward_id = w.ward_id
       JOIN zones z ON w.zone_id = z.zone_id
-      WHERE a.pole_id = $1
+      WHERE a.pole_id = $1 ${zoneFilter}
       ORDER BY a.sensor_type
-    `, [parseInt(req.params.pole_id)]);
+    `, params);
 
     res.json({ ok: true, count: rows.length, data: rows });
   } catch (err) {
@@ -113,13 +148,12 @@ router.get('/pole/:pole_id', async (req, res) => {
   }
 });
 
-// ─── GET /api/v1/attachments/:id ─────────────────────────────────────────────
 router.get('/:id', async (req, res) => {
   try {
     const row = await db.oneOrNone(`
       SELECT a.*,
              p.pole_number,
-             z.zone_name, w.ward_number,
+             z.zone_id, z.zone_name, w.ward_number,
              w.ward_amenity_sec_name
       FROM smart_city_attachments a
       JOIN poles p ON a.pole_id = p.pole_id
@@ -133,6 +167,11 @@ router.get('/:id', async (req, res) => {
       return res.status(404).json({ ok: false, error: 'Attachment not found' });
     }
 
+    if (['GVMC_EE', 'FIELD_ENGINEER'].includes(req.user.role) &&
+        req.user.zone_id && row.zone_id !== req.user.zone_id) {
+      return res.status(403).json({ ok: false, error: 'Access denied' });
+    }
+
     res.json({ ok: true, data: row });
   } catch (err) {
     logger.error('Get attachment error', { error: err.message });
@@ -140,7 +179,6 @@ router.get('/:id', async (req, res) => {
   }
 });
 
-// ─── POST /api/v1/attachments ─────────────────────────────────────────────────
 router.post('/',
   requireRole('SUPER_ADMIN', 'GVMC_COMMISSIONER', 'GVMC_EE'),
   async (req, res) => {
@@ -148,15 +186,22 @@ router.post('/',
     if (error) return res.status(400).json({ ok: false, error: error.details[0].message });
 
     try {
-      // Verify pole exists
-      const pole = await db.oneOrNone(
-        'SELECT pole_id FROM poles WHERE pole_id = $1', [value.pole_id]
-      );
+      const pole = await db.oneOrNone(`
+        SELECT p.pole_id, w.zone_id
+        FROM poles p
+        JOIN junction_boxes jb ON p.cabinet_id = jb.cabinet_id
+        JOIN wards w ON jb.ward_id = w.ward_id
+        WHERE p.pole_id = $1
+      `, [value.pole_id]);
+
       if (!pole) {
         return res.status(404).json({ ok: false, error: 'Pole not found' });
       }
 
-      // Check MAC address uniqueness if provided
+      if (req.user.role === 'GVMC_EE' && req.user.zone_id && pole.zone_id !== req.user.zone_id) {
+        return res.status(403).json({ ok: false, error: 'Access denied for this zone' });
+      }
+
       if (value.mac_address) {
         const existing = await db.oneOrNone(
           'SELECT attachment_id FROM smart_city_attachments WHERE mac_address = $1',
@@ -203,7 +248,6 @@ router.post('/',
   }
 );
 
-// ─── PATCH /api/v1/attachments/:id ───────────────────────────────────────────
 router.patch('/:id',
   requireRole('SUPER_ADMIN', 'GVMC_COMMISSIONER', 'GVMC_EE'),
   async (req, res) => {
@@ -211,12 +255,21 @@ router.patch('/:id',
     if (error) return res.status(400).json({ ok: false, error: error.details[0].message });
 
     try {
-      const existing = await db.oneOrNone(
-        'SELECT attachment_id FROM smart_city_attachments WHERE attachment_id = $1',
-        [parseInt(req.params.id)]
-      );
+      const existing = await db.oneOrNone(`
+        SELECT a.attachment_id, w.zone_id
+        FROM smart_city_attachments a
+        JOIN poles p ON a.pole_id = p.pole_id
+        JOIN junction_boxes jb ON p.cabinet_id = jb.cabinet_id
+        JOIN wards w ON jb.ward_id = w.ward_id
+        WHERE a.attachment_id = $1
+      `, [parseInt(req.params.id)]);
+
       if (!existing) {
         return res.status(404).json({ ok: false, error: 'Attachment not found' });
+      }
+
+      if (req.user.role === 'GVMC_EE' && req.user.zone_id && existing.zone_id !== req.user.zone_id) {
+        return res.status(403).json({ ok: false, error: 'Access denied for this zone' });
       }
 
       const updates = [];
@@ -259,7 +312,6 @@ router.patch('/:id',
   }
 );
 
-// ─── DELETE /api/v1/attachments/:id — Decommission only ──────────────────────
 router.delete('/:id',
   requireRole('SUPER_ADMIN', 'GVMC_COMMISSIONER'),
   async (req, res) => {
@@ -276,7 +328,6 @@ router.delete('/:id',
         return res.status(400).json({ ok: false, error: 'Already decommissioned' });
       }
 
-      // Soft delete only
       await db.none(
         `UPDATE smart_city_attachments SET status = 'DECOMMISSIONED'
          WHERE attachment_id = $1`,
@@ -290,29 +341,6 @@ router.delete('/:id',
       res.json({ ok: true, message: 'Attachment decommissioned' });
     } catch (err) {
       logger.error('Decommission attachment error', { error: err.message });
-      res.status(500).json({ ok: false, error: 'Internal server error' });
-    }
-  }
-);
-
-// ─── GET /api/v1/attachments/types/summary ───────────────────────────────────
-router.get('/types/summary',
-  requireRole('SUPER_ADMIN', 'GVMC_COMMISSIONER', 'GVMC_EE'),
-  async (req, res) => {
-    try {
-      const summary = await db.manyOrNone(`
-        SELECT sensor_type,
-               COUNT(*) AS total,
-               COUNT(*) FILTER(WHERE status='ACTIVE') AS active,
-               COUNT(*) FILTER(WHERE status='FAULTY') AS faulty,
-               COUNT(*) FILTER(WHERE status='INACTIVE') AS inactive
-        FROM smart_city_attachments
-        GROUP BY sensor_type
-        ORDER BY total DESC
-      `);
-      res.json({ ok: true, data: summary });
-    } catch (err) {
-      logger.error('Attachment summary error', { error: err.message });
       res.status(500).json({ ok: false, error: 'Internal server error' });
     }
   }
