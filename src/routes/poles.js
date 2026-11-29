@@ -591,4 +591,26 @@ router.delete('/:id',
   }
 );
 
+const { bulkImportPoles } = require('../services/bulkImportService');
+
+router.post('/bulk-import',
+  requireRole('SUPER_ADMIN'),
+  async (req, res) => {
+    try {
+      const records = req.body?.poles || req.body;
+      const summary = await bulkImportPoles(records, req.user.user_id);
+      await auditLog(req.user.user_id, 'POLE_BULK_IMPORT', 'poles', null, true, {
+        inserted: summary.inserted,
+        updated: summary.updated,
+        failed: summary.failed,
+      }, req);
+      res.status(201).json({ ok: true, ...summary });
+    } catch (err) {
+      logger.error('Bulk import error', { error: err.message });
+      res.status(400).json({ ok: false, error: err.message });
+    }
+  }
+);
+
 module.exports = router;
+
