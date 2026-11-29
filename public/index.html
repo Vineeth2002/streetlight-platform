@@ -665,7 +665,7 @@ if(!window.SL_DEMO) {
 
 // ─── MAP ──────────────────────────────────────────────────────────────────────
 const map = L.map('map',{zoomControl:true}).setView(new Array(17.7199,83.2956),12);
-L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png',{
+L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}',{
   attribution:'© OpenStreetMap',maxZoom:19,
 }).addTo(map);
 
@@ -2099,6 +2099,7 @@ async function loadCcamsAndWas() {
 </script>
 </body>
 </html>
+
 
 
 
