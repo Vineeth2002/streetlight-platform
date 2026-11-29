@@ -364,7 +364,7 @@ body{font-family:'Segoe UI',sans-serif;background:#0a0e1a;color:#e0e6ff;overflow
       <div class="panel-title" style="margin-bottom:0">🔄 Master Audit Log — auto-updates every 10s &nbsp;
         <span style="font-size:10px;color:#546e8a;font-weight:400">Click any row to open Component Inspector</span>
       </div>
-      <button class="export-btn" onclick="exportExcel()">📥 Export Excel</button>
+      <button class="export-btn" style="background:#0d47a1;border-color:#4fc3f7;color:#4fc3f7;margin-right:6px" onclick="exportLiveCSV()">🗄️ Export DB (CSV)</button><button class="export-btn" onclick="exportExcel()">📥 Export Excel</button>
       <button class="export-btn" style="background:#1a3a6b;border-color:#4fc3f7;color:#4fc3f7;margin-left:6px" onclick="viewReport()">📊 View Monthly Report</button>
     </div>
     <div class="audit-scroll">
@@ -1155,6 +1155,32 @@ document.addEventListener('click',e=>{
 document.getElementById('search-input').addEventListener('keypress',e=>{ if(e.key==='Enter') doSearch(); });
 
 // ─── ENHANCED EXCEL EXPORT ───────────────────────────────────────────────────
+async function exportLiveCSV() {
+  const token = localStorage.getItem('sl_token');
+  if (!token) { alert('Please login first'); return; }
+  try {
+    const res = await fetch('/api/v1/billing/export/csv', {
+      headers: { 'Authorization': 'Bearer ' + token }
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      alert(err.error || 'Export failed');
+      return;
+    }
+    const blob = await res.blob();
+    const url  = URL.createObjectURL(blob);
+    const a    = document.createElement('a');
+    a.href     = url;
+    a.download = `GVMC_Live_SLA_Audit_${new Date().toISOString().slice(0,10)}.csv`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+  } catch (err) {
+    alert('Could not export live CSV: ' + err.message);
+  }
+}
+
 function exportExcel(){
   const rows=auditLog.map(e=>({
     'Pole / Box ID':          e.id,
@@ -1953,4 +1979,5 @@ resetSessionTimer();
 </script>
 </body>
 </html>
+
 
