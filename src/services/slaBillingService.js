@@ -1,4 +1,4 @@
-require('dotenv').config();
+﻿require('dotenv').config();
 const cron   = require('node-cron');
 const db     = require('../../config/database');
 const logger = require('../utils/logger');
@@ -25,7 +25,6 @@ async function runMonthlyBillingAudit(options = {}) {
 
   logger.info('SLA billing audit started', { monthLabel, dryRun });
 
-  // Catch any untouched overdue tickets before calculating penalties (unless dry-run)
   if (!dryRun) {
     await sweepStaleWorkOrders();
   }
@@ -85,7 +84,6 @@ async function runMonthlyBillingAudit(options = {}) {
           const daysOverdue = Math.ceil(msOverdue / (1000 * 60 * 60 * 24));
           if (daysOverdue <= 0) continue;
 
-          // Per-pole comparison: Energy recoupment vs ₹25/pole/day demurrage
           const penaltyA     = calcPenaltyA(order.luminaire_wattage, daysOverdue);
           const penaltyB     = calcPenaltyB(daysOverdue, 1);
           const finalPenalty = parseFloat(Math.max(penaltyA, penaltyB).toFixed(2));
@@ -220,7 +218,6 @@ function startBillingCron() {
       const lastMonth = new Date();
       lastMonth.setMonth(lastMonth.getMonth() - 1);
 
-      // Audit closed month FIRST, save snapshot, send report, THEN reset MTD counters
       await runMonthlyBillingAudit({ billingMonth: lastMonth });
       await saveMonthlyGlowSnapshot();
       await sendMonthlyReport();
