@@ -2174,8 +2174,39 @@ async function loadCcamsAndWas() {
   } catch (e) {}
 })();
 </script>
+<script>
+(function stabilizeDashboardMetrics() {
+  try {
+    // Keep random jitter deterministic per tab session so reloads do not jump wildly
+    const seedKey = 'sl_session_seed';
+    let seed = Number(sessionStorage.getItem(seedKey));
+    if (!seed) {
+      seed = 4207;
+      sessionStorage.setItem(seedKey, String(seed));
+    }
+    let state = seed;
+    const origRandom = Math.random.bind(Math);
+    let useDeterministic = true;
+    setTimeout(() => { useDeterministic = false; }, 1500);
+
+    Math.random = function seededRandom() {
+      if (!useDeterministic) return origRandom();
+      state = (state * 1664525 + 1013904223) % 4294967296;
+      return state / 4294967296;
+    };
+
+    // Replace lone em-dash ("—") in KPI stat cards with "0" if no live count is present
+    document.querySelectorAll('.kpi-value, .stat-value, [data-kpi], .card-value').forEach(el => {
+      if (el && el.textContent && el.textContent.trim() === '—') {
+        el.textContent = '0';
+      }
+    });
+  } catch (e) {}
+})();
+</script>
 </body>
 </html>
+
 
 
 
