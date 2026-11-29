@@ -426,6 +426,10 @@ body{font-family:'Segoe UI',sans-serif;background:#0a0e1a;color:#e0e6ff;overflow
       <div class="chart-title">Zone Glow Rate Comparison</div>
       <div style="position:relative;height:220px"><canvas id="zoneChart"></canvas></div>
     </div>
+        <div class="analytics-card full">
+      <div class="chart-title">🤖 Diagnostic Engine Accuracy (Field Engineer Verified Loop — rule-based-v1)</div>
+      <div id="diag-accuracy-panel" style="font-size:12px;color:#90a4ae">Loading verification metrics...</div>
+    </div>
     <div class="analytics-card full">
       <div class="chart-title">Ward-wise Fault Density — Top 20 Wards (click to inspect)</div>
       <div id="ward-heatmap" style="display:grid;grid-template-columns:repeat(10,1fr);gap:5px;margin-top:8px"></div>
@@ -1347,6 +1351,53 @@ function buildSLATracker(){
 }
 
 // ─── ANALYTICS ───────────────────────────────────────────────────────────────
+async function loadDiagnosticAccuracy() {
+  const panel = document.getElementById('diag-accuracy-panel');
+  if (!panel) return;
+  const token = localStorage.getItem('sl_token');
+  if (!token) return;
+
+  try {
+    const res = await fetch('/api/v1/work-orders/accuracy/summary', {
+      headers: { 'Authorization': 'Bearer ' + token }
+    });
+    const data = await res.json();
+    if (!data.ok) {
+      panel.textContent = 'Unable to load diagnostic accuracy metrics.';
+      return;
+    }
+
+    const overall = data.overall || { total_verified: 0, correct_count: 0, accuracy_pct: null };
+    const total   = parseInt(overall.total_verified, 10) || 0;
+    const correct = parseInt(overall.correct_count, 10) || 0;
+    const pct     = overall.accuracy_pct !== null ? `${overall.accuracy_pct}%` : 'Pending Field Verifications';
+    const pctCol  = overall.accuracy_pct === null ? '#4fc3f7'
+      : parseFloat(overall.accuracy_pct) >= 80 ? '#00e676'
+      : parseFloat(overall.accuracy_pct) >= 60 ? '#ffab40' : '#ff5252';
+
+    const breakdownHtml = (data.by_fault_type || []).length
+      ? `<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:8px;margin-top:10px">
+          ${data.by_fault_type.map(f => `
+            <div style="background:rgba(255,255,255,0.03);border:1px solid #1e3a5f;border-radius:6px;padding:8px 10px">
+              <div style="font-size:10px;color:#546e8a">${f.recommended_fault}</div>
+              <div style="font-size:14px;font-weight:700;color:#e0e6ff;margin-top:2px">${f.accuracy_pct}% <span style="font-size:10px;font-weight:400;color:#90a4ae">(${f.correct}/${f.total})</span></div>
+            </div>`).join('')}
+        </div>`
+      : `<div style="margin-top:6px;font-size:11px;color:#546e8a">${data.note || 'No field verifications logged yet.'}</div>`;
+
+    panel.innerHTML = `
+      <div style="display:flex;gap:20px;flex-wrap:wrap;align-items:center">
+        <div><span style="color:#546e8a;font-size:11px">Verified Tickets:</span> <strong style="color:#e0e6ff">${total}</strong></div>
+        <div><span style="color:#546e8a;font-size:11px">System Correct:</span> <strong style="color:#00e676">${correct}</strong></div>
+        <div><span style="color:#546e8a;font-size:11px">Rolling Accuracy:</span> <strong style="color:${pctCol};font-size:14px">${pct}</strong></div>
+      </div>
+      ${breakdownHtml}
+    `;
+  } catch (err) {
+    panel.textContent = 'Diagnostic accuracy unavailable offline.';
+  }
+}
+
 function buildAnalytics(){
   const fCounts={};
   FAULT_TYPES.forEach(f=>fCounts[f]=0);
@@ -1407,6 +1458,7 @@ function buildAnalytics(){
   }).join('');
   // Build glow trend chart
   buildGlowTrendChart();
+  loadDiagnosticAccuracy();
 }
 
 // ─── GLOW TREND CHART ────────────────────────────────────────────────────────
@@ -1979,5 +2031,6 @@ resetSessionTimer();
 </script>
 </body>
 </html>
+
 
 
