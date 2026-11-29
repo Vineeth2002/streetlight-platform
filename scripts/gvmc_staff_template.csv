@@ -1,0 +1,4 @@
+﻿full_name,email,password,role,zone_id,contractor_id
+Ramesh Kumar,ee.east@gvmc.gov.in,Gvmc@2026!,GVMC_EE,4,
+Suresh Babu,fe.ward12@gvmc.gov.in,Gvmc@2026!,FIELD_ENGINEER,1,
+Anitha Devi,audit.north@gvmc.gov.in,Gvmc@2026!,READ_ONLY,,
