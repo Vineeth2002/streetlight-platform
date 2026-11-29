@@ -42,7 +42,7 @@ async function runMigrations() {
         console.log('Skipping 001_schema.sql (base schema already exists)');
         continue;
       }
-      const sql = fs.readFileSync(path.join(__dirname, file), 'utf8');
+      const sql = fs.readFileSync(path.join(__dirname, file), 'utf8').replace(/^\uFEFF/, '');
       console.log(`Running: ${file}`);
       await client.query(sql);
       console.log(`Done: ${file}`);
@@ -58,3 +58,4 @@ async function runMigrations() {
 }
 
 runMigrations();
+
