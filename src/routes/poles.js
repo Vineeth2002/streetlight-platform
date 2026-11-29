@@ -612,5 +612,49 @@ router.post('/bulk-import',
   }
 );
 
+router.get('/cabinets', async (req, res) => {
+  try {
+    const params = [];
+    let zoneClause = '';
+    if (req.user.role === 'GVMC_EE' && req.user.zone_id) {
+      zoneClause = 'WHERE w.zone_id = $1';
+      params.push(req.user.zone_id);
+    } else if (req.query.zone_id) {
+      zoneClause = 'WHERE w.zone_id = $1';
+      params.push(parseInt(req.query.zone_id, 10));
+    }
+
+    const cabinets = await db.manyOrNone(`
+      SELECT jb.cabinet_id, jb.cabinet_serial_no, jb.contactor_status,
+             jb.last_heartbeat, jb.updated_at,
+             w.ward_id, w.ward_number, w.secretariat_code,
+             w.ward_amenity_sec_name, w.ward_amenity_sec_phone,
+             z.zone_id, z.zone_name,
+             ST_Y(jb.installation_location::geometry) AS latitude,
+             ST_X(jb.installation_location::geometry) AS longitude,
+             COUNT(p.pole_id)::int AS total_poles,
+             COUNT(p.pole_id) FILTER (WHERE p.current_status != 'OPERATIONAL')::int AS faulty_poles,
+             CASE
+               WHEN jb.last_heartbeat IS NULL THEN true
+               WHEN jb.last_heartbeat < NOW() - INTERVAL '15 minutes' THEN true
+               ELSE false
+             END AS is_stale
+      FROM junction_boxes jb
+      JOIN wards w ON jb.ward_id = w.ward_id
+      JOIN zones z ON w.zone_id = z.zone_id
+      LEFT JOIN poles p ON p.cabinet_id = jb.cabinet_id
+      ${zoneClause}
+      GROUP BY jb.cabinet_id, w.ward_id, z.zone_id
+      ORDER BY faulty_poles DESC, is_stale DESC, z.zone_name, w.ward_number
+    `, params);
+
+    res.json({ ok: true, count: cabinets.length, cabinets });
+  } catch (err) {
+    logger.error('Get CCMS cabinets error', { error: err.message });
+    res.status(500).json({ ok: false, error: 'Internal server error' });
+  }
+});
+
 module.exports = router;
+
 

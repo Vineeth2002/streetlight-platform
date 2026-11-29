@@ -364,7 +364,7 @@ body{font-family:'Segoe UI',sans-serif;background:#0a0e1a;color:#e0e6ff;overflow
       <div class="panel-title" style="margin-bottom:0">🔄 Master Audit Log — auto-updates every 10s &nbsp;
         <span style="font-size:10px;color:#546e8a;font-weight:400">Click any row to open Component Inspector</span>
       </div>
-      <button class="export-btn" style="background:#0d47a1;border-color:#4fc3f7;color:#4fc3f7;margin-right:6px" onclick="exportLiveCSV()">🗄️ Export DB (CSV)</button><button class="export-btn" onclick="exportExcel()">📥 Export Excel</button>
+      <button class="export-btn" style="background:#0d47a1;border-color:#4fc3f7;color:#4fc3f7;margin-right:6px" onclick="exportLiveCSV()">🗄️ Export DB (CSV)</button><button class="export-btn" style="background:#102a43;border-color:#00e676;color:#00e676;margin-right:6px" onclick="toggleCcamsDrawer()">🔌 CCMS &amp; WAS</button><button class="export-btn" onclick="exportExcel()">📥 Export Excel</button>
       <button class="export-btn" style="background:#1a3a6b;border-color:#4fc3f7;color:#4fc3f7;margin-left:6px" onclick="viewReport()">📊 View Monthly Report</button>
     </div>
     <div class="audit-scroll">
@@ -2029,8 +2029,77 @@ function resetSessionTimer(){
 resetSessionTimer();
 
 </script>
+<div id="ccms-was-drawer" style="display:none;position:fixed;top:0;right:0;width:min(480px,100vw);height:100vh;background:#0a1222;border-left:1px solid #1e3a5f;z-index:9998;flex-direction:column;box-shadow:-8px 0 28px rgba(0,0,0,0.65)">
+  <div style="padding:14px 18px;background:#0d1b3e;border-bottom:1px solid #1e3a5f;display:flex;justify-content:space-between;align-items:center">
+    <div>
+      <div style="font-size:13px;font-weight:700;color:#00e676">🔌 CCMS Junction Boxes &amp; Ward Amenity Secretaries</div>
+      <div style="font-size:10px;color:#90a4ae">Feeder heartbeat health, pole fault counts &amp; WAS escalation contacts</div>
+    </div>
+    <button onclick="toggleCcamsDrawer()" style="background:rgba(255,255,255,0.08);border:1px solid #2a4a6e;color:#e0e6ff;border-radius:6px;padding:4px 10px;cursor:pointer;font-size:12px">✕</button>
+  </div>
+  <div id="ccms-was-list" style="padding:14px 18px;overflow-y:auto;flex:1;font-size:12px;color:#90a4ae">Loading CCMS cabinets...</div>
+</div>
+<script>
+async function toggleCcamsDrawer() {
+  const drawer = document.getElementById('ccms-was-drawer');
+  if (!drawer) return;
+  const opening = drawer.style.display !== 'flex';
+  drawer.style.display = opening ? 'flex' : 'none';
+  if (opening) await loadCcamsAndWas();
+}
+
+async function loadCcamsAndWas() {
+  const listEl = document.getElementById('ccms-was-list');
+  if (!listEl) return;
+  const authToken = localStorage.getItem('sl_token');
+  if (!authToken) {
+    listEl.innerHTML = '<div style="color:#ffab40">Sign in to load live CCMS cabinet &amp; WAS directory records.</div>';
+    return;
+  }
+
+  try {
+    const res = await fetch('/api/v1/poles/cabinets', {
+      headers: { 'Authorization': 'Bearer ' + authToken }
+    });
+    const data = await res.json();
+    if (!data.ok || !data.cabinets.length) {
+      listEl.innerHTML = '<div style="color:#90a4ae">No CCMS junction boxes registered in PostgreSQL yet. Import poles or run bulk import to populate cabinets.</div>';
+      return;
+    }
+
+    listEl.innerHTML = data.cabinets.map(c => {
+      const hbText = c.last_heartbeat ? new Date(c.last_heartbeat).toLocaleString('en-IN') : 'No heartbeat';
+      const stateColor = c.faulty_poles > 0 ? '#ff5252' : (c.is_stale ? '#ffab40' : '#00e676');
+      const stateLabel = c.faulty_poles > 0 ? `${c.faulty_poles} Faulty` : (c.is_stale ? 'Stale/Offline' : 'Healthy');
+      return `
+        <div style="background:#0d1420;border:1px solid #1e3a5f;border-radius:8px;padding:12px;margin-bottom:10px">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px">
+            <strong style="color:#e0e6ff">${escapeHtml(c.cabinet_serial_no)}</strong>
+            <span style="color:${stateColor};font-weight:700;font-size:11px">● ${stateLabel}</span>
+          </div>
+          <div style="font-size:11px;color:#90a4ae;margin-top:4px">
+            ${escapeHtml(c.zone_name)} • Ward ${c.ward_number} (${escapeHtml(c.secretariat_code || 'N/A')}) • Poles: ${c.total_poles}
+          </div>
+          <div style="font-size:10px;color:#546e8a;margin-top:2px">
+            Contactor: ${escapeHtml(c.contactor_status || 'UNKNOWN')} • Heartbeat: ${hbText}
+          </div>
+          <div style="margin-top:8px;padding-top:8px;border-top:1px solid rgba(255,255,255,0.06);display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
+            <div style="font-size:11px;color:#e0e6ff">
+              WAS: <strong>${escapeHtml(c.ward_amenity_sec_name || 'Unassigned')}</strong>
+            </div>
+            ${c.ward_amenity_sec_phone ? `<a href="tel:${escapeHtml(c.ward_amenity_sec_phone)}" style="color:#4fc3f7;text-decoration:none;font-size:11px;font-weight:600">📞 ${escapeHtml(c.ward_amenity_sec_phone)}</a>` : '<span style="font-size:10px;color:#546e8a">No phone</span>'}
+          </div>
+        </div>
+      `;
+    }).join('');
+  } catch (err) {
+    listEl.innerHTML = `<div style="color:#ff5252">Failed to load CCMS directory: ${escapeHtml(err.message)}</div>`;
+  }
+}
+</script>
 </body>
 </html>
+
 
 
 
