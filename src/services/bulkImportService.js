@@ -53,10 +53,14 @@ async function bulkImportPoles(records, importedByUserId) {
           cabBySerial.set(cabSerial, cabinetId);
         }
 
+        const feederSeq = r.feeder_sequence !== undefined && r.feeder_sequence !== ''
+          ? parseInt(r.feeder_sequence, 10)
+          : null;
+
         const res = await t.one(`
           INSERT INTO poles
-            (pole_number, cabinet_id, wiring_type, luminaire_wattage, node_id, geolocation, road_name)
-          VALUES ($1, $2, $3, $4, $5, ST_SetSRID(ST_MakePoint($7, $6), 4326), $8)
+            (pole_number, cabinet_id, wiring_type, luminaire_wattage, node_id, geolocation, road_name, feeder_sequence)
+          VALUES ($1, $2, $3, $4, $5, ST_SetSRID(ST_MakePoint($7, $6), 4326), $8, $9)
           ON CONFLICT (pole_number) DO UPDATE SET
             cabinet_id        = EXCLUDED.cabinet_id,
             wiring_type       = EXCLUDED.wiring_type,
@@ -64,9 +68,10 @@ async function bulkImportPoles(records, importedByUserId) {
             node_id           = COALESCE(EXCLUDED.node_id, poles.node_id),
             geolocation       = EXCLUDED.geolocation,
             road_name         = COALESCE(EXCLUDED.road_name, poles.road_name),
+            feeder_sequence   = COALESCE(EXCLUDED.feeder_sequence, poles.feeder_sequence),
             updated_at        = NOW()
           RETURNING (xmax = 0) AS is_insert
-        `, [poleNumber, cabinetId, wiring, wattage, r.node_id || null, lat, lng, r.road_name || null]);
+        `, [poleNumber, cabinetId, wiring, wattage, r.node_id || null, lat, lng, r.road_name || null, Number.isNaN(feederSeq) ? null : feederSeq]);
 
         if (res.is_insert) inserted++;
         else updated++;
@@ -87,3 +92,4 @@ async function bulkImportPoles(records, importedByUserId) {
 }
 
 module.exports = { bulkImportPoles };
+
