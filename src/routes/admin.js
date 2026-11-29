@@ -179,4 +179,70 @@ router.get('/audit-log', async (req, res) => {
   }
 });
 
+const crypto = require('crypto');
+
+router.get('/api-keys', async (req, res) => {
+  try {
+    const keys = await db.manyOrNone(`
+      SELECT k.key_id, k.name, k.role, k.zone_id, k.last_used,
+             k.expires_at, k.is_active, k.created_at, z.zone_name
+      FROM api_keys k
+      LEFT JOIN zones z ON k.zone_id = z.zone_id
+      ORDER BY k.created_at DESC
+    `);
+    res.json({ ok: true, count: keys.length, keys });
+  } catch (err) {
+    logger.error('Get API keys error', { error: err.message });
+    res.status(500).json({ ok: false, error: 'Internal server error' });
+  }
+});
+
+router.post('/api-keys', async (req, res) => {
+  const { name, zone_id, expires_days } = req.body;
+  if (!name || String(name).trim().length < 2) {
+    return res.status(400).json({ ok: false, error: 'Gateway/key name is required' });
+  }
+
+  try {
+    const rawKey  = 'gvmc_live_' + crypto.randomBytes(24).toString('hex');
+    const keyHash = crypto.createHash('sha256').update(rawKey).digest('hex');
+    const expiresAt = expires_days
+      ? new Date(Date.now() + parseInt(expires_days, 10) * 86400000)
+      : null;
+
+    const created = await db.one(`
+      INSERT INTO api_keys (key_hash, name, role, zone_id, expires_at)
+      VALUES ($1, $2, 'IOT_GATEWAY', $3, $4)
+      RETURNING key_id, name, role, zone_id, expires_at, created_at
+    `, [keyHash, String(name).trim(), zone_id ? parseInt(zone_id, 10) : null, expiresAt]);
+
+    await auditLog(req.user.user_id, 'API_KEY_CREATED', 'api_keys', created.key_id, true, {
+      name: created.name, zone_id: created.zone_id
+    }, req);
+
+    res.status(201).json({
+      ok: true,
+      api_key: rawKey,
+      note: 'Copy this key now — it will not be shown again.',
+      key: created,
+    });
+  } catch (err) {
+    logger.error('Create API key error', { error: err.message });
+    res.status(500).json({ ok: false, error: 'Internal server error' });
+  }
+});
+
+router.delete('/api-keys/:id', async (req, res) => {
+  const keyId = parseInt(req.params.id, 10);
+  try {
+    await db.none('UPDATE api_keys SET is_active = false WHERE key_id = $1', [keyId]);
+    await auditLog(req.user.user_id, 'API_KEY_REVOKED', 'api_keys', keyId, true, {}, req);
+    res.json({ ok: true, message: 'API key revoked' });
+  } catch (err) {
+    logger.error('Revoke API key error', { error: err.message });
+    res.status(500).json({ ok: false, error: 'Internal server error' });
+  }
+});
+
 module.exports = router;
+

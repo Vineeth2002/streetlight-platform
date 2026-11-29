@@ -129,6 +129,31 @@ tr:hover td{background:rgba(79,195,247,0.05)}
       <div id="sim-telemetry-status" style="font-size:11px;margin-top:8px;color:#4fc3f7"></div>
     </div>
   </div>
+    <!-- Hardware CCMS Gateway API Keys Card -->
+  <div style="background:#0d1420;border:1px solid #1e3a5f;border-radius:10px;padding:16px;margin-bottom:18px">
+    <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:10px">
+      <div>
+        <div style="font-size:13px;font-weight:700;color:#00e676">🔑 CCMS Hardware Gateway API Keys</div>
+        <div style="font-size:11px;color:#90a4ae">Issue revocable <code>X-API-Key</code> tokens for physical feeder cabinets to push telemetry without user logins.</div>
+      </div>
+      <div style="display:flex;gap:6px;flex-wrap:wrap">
+        <input type="text" id="new-key-name" placeholder="e.g. North-Zone-CCMS-Gateway-01" style="background:#111827;border:1px solid #1e3a5f;border-radius:6px;padding:6px 10px;color:#e0e6ff;font-size:11px;width:210px">
+        <select id="new-key-zone" style="background:#111827;border:1px solid #1e3a5f;border-radius:6px;padding:6px 10px;color:#e0e6ff;font-size:11px">
+          <option value="">All Zones</option>
+          <option value="1">North Zone</option>
+          <option value="2">South Zone</option>
+          <option value="3">Central Zone</option>
+          <option value="4">East Zone</option>
+          <option value="5">West Zone</option>
+          <option value="6">Gajuwaka Zone</option>
+          <option value="7">Bheemunipatnam</option>
+        </select>
+        <button class="btn btn-primary btn-sm" onclick="generateApiKey()">+ Generate Key</button>
+      </div>
+    </div>
+    <div id="generated-key-banner" style="display:none;background:rgba(0,230,118,0.1);border:1px solid rgba(0,230,118,0.4);border-radius:6px;padding:10px 12px;margin-bottom:10px;font-size:11px;color:#00e676"></div>
+    <div id="api-keys-list" style="font-size:11px;color:#90a4ae">Loading gateway keys...</div>
+  </div>
   <div class="toolbar">
     <input type="text" class="search-box" id="search-box" placeholder="🔍 Search by name or email..." oninput="filterUsers(this.value)">
     <div style="font-size:11px;color:#546e8a" id="user-count"></div>
@@ -524,7 +549,75 @@ async function sendSimulatedTelemetry() {
     statusEl.textContent = 'Network error: ' + err.message;
   }
 }
+// ─── CCMS GATEWAY API KEYS ───────────────────────────────────────────────────
+async function loadApiKeys() {
+  const listEl = document.getElementById('api-keys-list');
+  if (!listEl) return;
+  try {
+    const res = await fetch('/api/v1/admin/api-keys', {
+      headers: { 'Authorization': 'Bearer ' + token }
+    });
+    const data = await res.json();
+    if (!data.ok || !data.keys.length) {
+      listEl.textContent = 'No hardware gateway keys generated yet.';
+      return;
+    }
+    listEl.innerHTML = data.keys.map(k => {
+      const lastUsed = k.last_used ? new Date(k.last_used).toLocaleString('en-IN') : 'Never';
+      const statusBadge = k.is_active
+        ? '<span style="color:#00e676;font-weight:700">● Active</span>'
+        : '<span style="color:#ff5252;font-weight:700">○ Revoked</span>';
+      return `<div style="display:flex;justify-content:space-between;align-items:center;padding:6px 10px;border-top:1px solid rgba(255,255,255,0.05);gap:8px;flex-wrap:wrap">
+        <div><strong style="color:#e0e6ff">${escapeHtml(k.name)}</strong> <span style="color:#546e8a">(${escapeHtml(k.zone_name || 'All Zones')})</span></div>
+        <div style="display:flex;align-items:center;gap:12px">
+          <span style="color:#546e8a">Last used: ${lastUsed}</span>
+          ${statusBadge}
+          ${k.is_active ? `<button class="btn btn-danger btn-sm" onclick="revokeApiKey(${k.key_id})">Revoke</button>` : ''}
+        </div>
+      </div>`;
+    }).join('');
+  } catch (err) {
+    listEl.textContent = 'Failed to load gateway keys.';
+  }
+}
+
+async function generateApiKey() {
+  const name = document.getElementById('new-key-name').value.trim();
+  const zoneId = document.getElementById('new-key-zone').value || null;
+  const banner = document.getElementById('generated-key-banner');
+  if (!name) { alert('Please enter a gateway name.'); return; }
+
+  try {
+    const res = await fetch('/api/v1/admin/api-keys', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + token },
+      body: JSON.stringify({ name, zone_id: zoneId })
+    });
+    const data = await res.json();
+    if (!data.ok) { alert(data.error || 'Failed to generate key'); return; }
+    document.getElementById('new-key-name').value = '';
+    banner.style.display = 'block';
+    banner.innerHTML = `<strong>Copy this X-API-Key now (shown once):</strong> <code style="user-select:all;background:#060d1f;padding:3px 8px;border-radius:4px;color:#fff">${data.api_key}</code>`;
+    loadApiKeys();
+  } catch (err) {
+    alert('Network error generating API key.');
+  }
+}
+
+async function revokeApiKey(keyId) {
+  if (!confirm('Revoke this hardware gateway API key? Devices using it will immediately lose access.')) return;
+  try {
+    await fetch(`/api/v1/admin/api-keys/${keyId}`, {
+      method: 'DELETE',
+      headers: { 'Authorization': 'Bearer ' + token }
+    });
+    loadApiKeys();
+  } catch (err) {
+    alert('Failed to revoke key.');
+  }
+}
 loadUsers();
+loadApiKeys();
   } catch(err){
     showFormError('Network error. Please try again.');
   }
@@ -633,7 +726,75 @@ async function sendSimulatedTelemetry() {
     statusEl.textContent = 'Network error: ' + err.message;
   }
 }
+// ─── CCMS GATEWAY API KEYS ───────────────────────────────────────────────────
+async function loadApiKeys() {
+  const listEl = document.getElementById('api-keys-list');
+  if (!listEl) return;
+  try {
+    const res = await fetch('/api/v1/admin/api-keys', {
+      headers: { 'Authorization': 'Bearer ' + token }
+    });
+    const data = await res.json();
+    if (!data.ok || !data.keys.length) {
+      listEl.textContent = 'No hardware gateway keys generated yet.';
+      return;
+    }
+    listEl.innerHTML = data.keys.map(k => {
+      const lastUsed = k.last_used ? new Date(k.last_used).toLocaleString('en-IN') : 'Never';
+      const statusBadge = k.is_active
+        ? '<span style="color:#00e676;font-weight:700">● Active</span>'
+        : '<span style="color:#ff5252;font-weight:700">○ Revoked</span>';
+      return `<div style="display:flex;justify-content:space-between;align-items:center;padding:6px 10px;border-top:1px solid rgba(255,255,255,0.05);gap:8px;flex-wrap:wrap">
+        <div><strong style="color:#e0e6ff">${escapeHtml(k.name)}</strong> <span style="color:#546e8a">(${escapeHtml(k.zone_name || 'All Zones')})</span></div>
+        <div style="display:flex;align-items:center;gap:12px">
+          <span style="color:#546e8a">Last used: ${lastUsed}</span>
+          ${statusBadge}
+          ${k.is_active ? `<button class="btn btn-danger btn-sm" onclick="revokeApiKey(${k.key_id})">Revoke</button>` : ''}
+        </div>
+      </div>`;
+    }).join('');
+  } catch (err) {
+    listEl.textContent = 'Failed to load gateway keys.';
+  }
+}
+
+async function generateApiKey() {
+  const name = document.getElementById('new-key-name').value.trim();
+  const zoneId = document.getElementById('new-key-zone').value || null;
+  const banner = document.getElementById('generated-key-banner');
+  if (!name) { alert('Please enter a gateway name.'); return; }
+
+  try {
+    const res = await fetch('/api/v1/admin/api-keys', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + token },
+      body: JSON.stringify({ name, zone_id: zoneId })
+    });
+    const data = await res.json();
+    if (!data.ok) { alert(data.error || 'Failed to generate key'); return; }
+    document.getElementById('new-key-name').value = '';
+    banner.style.display = 'block';
+    banner.innerHTML = `<strong>Copy this X-API-Key now (shown once):</strong> <code style="user-select:all;background:#060d1f;padding:3px 8px;border-radius:4px;color:#fff">${data.api_key}</code>`;
+    loadApiKeys();
+  } catch (err) {
+    alert('Network error generating API key.');
+  }
+}
+
+async function revokeApiKey(keyId) {
+  if (!confirm('Revoke this hardware gateway API key? Devices using it will immediately lose access.')) return;
+  try {
+    await fetch(`/api/v1/admin/api-keys/${keyId}`, {
+      method: 'DELETE',
+      headers: { 'Authorization': 'Bearer ' + token }
+    });
+    loadApiKeys();
+  } catch (err) {
+    alert('Failed to revoke key.');
+  }
+}
 loadUsers();
+loadApiKeys();
   } catch(err){
     alert('Network error. Please try again.');
   }
@@ -783,8 +944,77 @@ async function sendSimulatedTelemetry() {
     statusEl.textContent = 'Network error: ' + err.message;
   }
 }
+// ─── CCMS GATEWAY API KEYS ───────────────────────────────────────────────────
+async function loadApiKeys() {
+  const listEl = document.getElementById('api-keys-list');
+  if (!listEl) return;
+  try {
+    const res = await fetch('/api/v1/admin/api-keys', {
+      headers: { 'Authorization': 'Bearer ' + token }
+    });
+    const data = await res.json();
+    if (!data.ok || !data.keys.length) {
+      listEl.textContent = 'No hardware gateway keys generated yet.';
+      return;
+    }
+    listEl.innerHTML = data.keys.map(k => {
+      const lastUsed = k.last_used ? new Date(k.last_used).toLocaleString('en-IN') : 'Never';
+      const statusBadge = k.is_active
+        ? '<span style="color:#00e676;font-weight:700">● Active</span>'
+        : '<span style="color:#ff5252;font-weight:700">○ Revoked</span>';
+      return `<div style="display:flex;justify-content:space-between;align-items:center;padding:6px 10px;border-top:1px solid rgba(255,255,255,0.05);gap:8px;flex-wrap:wrap">
+        <div><strong style="color:#e0e6ff">${escapeHtml(k.name)}</strong> <span style="color:#546e8a">(${escapeHtml(k.zone_name || 'All Zones')})</span></div>
+        <div style="display:flex;align-items:center;gap:12px">
+          <span style="color:#546e8a">Last used: ${lastUsed}</span>
+          ${statusBadge}
+          ${k.is_active ? `<button class="btn btn-danger btn-sm" onclick="revokeApiKey(${k.key_id})">Revoke</button>` : ''}
+        </div>
+      </div>`;
+    }).join('');
+  } catch (err) {
+    listEl.textContent = 'Failed to load gateway keys.';
+  }
+}
+
+async function generateApiKey() {
+  const name = document.getElementById('new-key-name').value.trim();
+  const zoneId = document.getElementById('new-key-zone').value || null;
+  const banner = document.getElementById('generated-key-banner');
+  if (!name) { alert('Please enter a gateway name.'); return; }
+
+  try {
+    const res = await fetch('/api/v1/admin/api-keys', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + token },
+      body: JSON.stringify({ name, zone_id: zoneId })
+    });
+    const data = await res.json();
+    if (!data.ok) { alert(data.error || 'Failed to generate key'); return; }
+    document.getElementById('new-key-name').value = '';
+    banner.style.display = 'block';
+    banner.innerHTML = `<strong>Copy this X-API-Key now (shown once):</strong> <code style="user-select:all;background:#060d1f;padding:3px 8px;border-radius:4px;color:#fff">${data.api_key}</code>`;
+    loadApiKeys();
+  } catch (err) {
+    alert('Network error generating API key.');
+  }
+}
+
+async function revokeApiKey(keyId) {
+  if (!confirm('Revoke this hardware gateway API key? Devices using it will immediately lose access.')) return;
+  try {
+    await fetch(`/api/v1/admin/api-keys/${keyId}`, {
+      method: 'DELETE',
+      headers: { 'Authorization': 'Bearer ' + token }
+    });
+    loadApiKeys();
+  } catch (err) {
+    alert('Failed to revoke key.');
+  }
+}
 loadUsers();
+loadApiKeys();
 </script>
 </body>
 </html>
+
 
