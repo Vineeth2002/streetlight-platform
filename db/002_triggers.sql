@@ -6,8 +6,8 @@ BEGIN
 END;
 $$;
 
-CREATE TRIGGER trg_wo_set_sla_deadline
-    BEFORE INSERT ON work_orders
+DROP TRIGGER IF EXISTS trg_wo_set_sla_deadline ON work_orders;
+CREATE TRIGGER trg_wo_set_sla_deadline BEFORE INSERT ON work_orders
     FOR EACH ROW EXECUTE FUNCTION fn_set_sla_deadline();
 
 CREATE OR REPLACE FUNCTION fn_set_updated_at()
@@ -18,12 +18,18 @@ BEGIN
 END;
 $$;
 
-CREATE TRIGGER trg_zones_updated_at       BEFORE UPDATE ON zones           FOR EACH ROW EXECUTE FUNCTION fn_set_updated_at();
-CREATE TRIGGER trg_wards_updated_at       BEFORE UPDATE ON wards           FOR EACH ROW EXECUTE FUNCTION fn_set_updated_at();
+DROP TRIGGER IF EXISTS trg_zones_updated_at ON zones;
+CREATE TRIGGER trg_zones_updated_at BEFORE UPDATE ON zones           FOR EACH ROW EXECUTE FUNCTION fn_set_updated_at();
+DROP TRIGGER IF EXISTS trg_wards_updated_at ON wards;
+CREATE TRIGGER trg_wards_updated_at BEFORE UPDATE ON wards           FOR EACH ROW EXECUTE FUNCTION fn_set_updated_at();
+DROP TRIGGER IF EXISTS trg_contractors_updated_at ON contractors;
 CREATE TRIGGER trg_contractors_updated_at BEFORE UPDATE ON contractors      FOR EACH ROW EXECUTE FUNCTION fn_set_updated_at();
-CREATE TRIGGER trg_jbox_updated_at        BEFORE UPDATE ON junction_boxes   FOR EACH ROW EXECUTE FUNCTION fn_set_updated_at();
-CREATE TRIGGER trg_poles_updated_at       BEFORE UPDATE ON poles            FOR EACH ROW EXECUTE FUNCTION fn_set_updated_at();
-CREATE TRIGGER trg_wo_updated_at          BEFORE UPDATE ON work_orders      FOR EACH ROW EXECUTE FUNCTION fn_set_updated_at();
+DROP TRIGGER IF EXISTS trg_jbox_updated_at ON junction_boxes;
+CREATE TRIGGER trg_jbox_updated_at BEFORE UPDATE ON junction_boxes   FOR EACH ROW EXECUTE FUNCTION fn_set_updated_at();
+DROP TRIGGER IF EXISTS trg_poles_updated_at ON poles;
+CREATE TRIGGER trg_poles_updated_at BEFORE UPDATE ON poles            FOR EACH ROW EXECUTE FUNCTION fn_set_updated_at();
+DROP TRIGGER IF EXISTS trg_wo_updated_at ON work_orders;
+CREATE TRIGGER trg_wo_updated_at BEFORE UPDATE ON work_orders      FOR EACH ROW EXECUTE FUNCTION fn_set_updated_at();
 
 CREATE OR REPLACE FUNCTION fn_auto_flag_sla_violation()
 RETURNS TRIGGER LANGUAGE plpgsql AS $$
@@ -42,8 +48,8 @@ BEGIN
 END;
 $$;
 
-CREATE TRIGGER trg_wo_sla_check
-    BEFORE INSERT OR UPDATE ON work_orders
+DROP TRIGGER IF EXISTS trg_wo_sla_check ON work_orders;
+CREATE TRIGGER trg_wo_sla_check BEFORE INSERT OR UPDATE ON work_orders
     FOR EACH ROW EXECUTE FUNCTION fn_auto_flag_sla_violation();
 
 CREATE OR REPLACE FUNCTION fn_sync_contractor_pending()
@@ -62,8 +68,8 @@ BEGIN
 END;
 $$;
 
-CREATE TRIGGER trg_wo_sync_contractor
-    AFTER INSERT OR UPDATE ON work_orders
+DROP TRIGGER IF EXISTS trg_wo_sync_contractor ON work_orders;
+CREATE TRIGGER trg_wo_sync_contractor AFTER INSERT OR UPDATE ON work_orders
     FOR EACH ROW EXECUTE FUNCTION fn_sync_contractor_pending();
 
 CREATE OR REPLACE FUNCTION fn_sync_pole_status()
@@ -85,6 +91,7 @@ BEGIN
 END;
 $$;
 
-CREATE TRIGGER trg_wo_sync_pole_status
-    AFTER INSERT OR UPDATE ON work_orders
+DROP TRIGGER IF EXISTS trg_wo_sync_pole_status ON work_orders;
+CREATE TRIGGER trg_wo_sync_pole_status AFTER INSERT OR UPDATE ON work_orders
     FOR EACH ROW EXECUTE FUNCTION fn_sync_pole_status();
+
