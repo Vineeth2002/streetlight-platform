@@ -76,6 +76,11 @@
           <button id="refreshBtn" type="button" class="secondary">Refresh</button>
         </div>
       </div>
+            <div style="margin-top:14px;padding-top:14px;border-top:1px solid #1e293b;display:flex;flex-wrap:wrap;gap:10px;align-items:center;">
+        <label for="csvFileInput" style="margin:0;">Bulk CSV Import (full_name,email,password,role,zone_id,contractor_id):</label>
+        <input id="csvFileInput" type="file" accept=".csv,text/csv" style="width:auto;max-width:260px;" />
+        <button id="importCsvBtn" type="button" class="secondary" style="width:auto;">Import CSV Rows</button>
+      </div>
       <div id="statusMsg" class="msg"></div>
     </div>
 
@@ -214,5 +219,74 @@
     document.getElementById('refreshBtn').addEventListener('click', loadUsers);
     if (savedToken) loadUsers();
   </script>
+<script>
+(function enableAdminCsvImport() {
+  const fileEl = document.getElementById('csvFileInput');
+  const btnEl = document.getElementById('importCsvBtn');
+  const tokenEl = document.getElementById('tokenInput');
+  const msgEl = document.getElementById('statusMsg');
+  if (!fileEl || !btnEl) return;
+
+  function setStatus(text, isErr = false) {
+    if (!msgEl) return;
+    msgEl.textContent = text;
+    msgEl.style.color = isErr ? '#f87171' : '#38bdf8';
+  }
+
+  btnEl.addEventListener('click', async () => {
+    const file = fileEl.files && fileEl.files[0];
+    if (!file) {
+      setStatus('Choose a .csv file first.', true);
+      return;
+    }
+    const tok = (tokenEl && tokenEl.value.trim()) || localStorage.getItem('sl_token') || '';
+    const text = await file.text();
+    const lines = text.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+    if (lines.length < 2) {
+      setStatus('CSV needs a header row and at least one staff row.', true);
+      return;
+    }
+
+    const headers = lines[0].split(',').map(h => h.trim().toLowerCase());
+    let created = 0, failed = 0;
+    setStatus('Importing ' + (lines.length - 1) + ' rows...');
+
+    for (let i = 1; i < lines.length; i++) {
+      const cols = lines[i].split(',').map(c => c.trim());
+      const row = {};
+      headers.forEach((h, idx) => { row[h] = cols[idx] || ''; });
+
+      const payload = {
+        full_name: row.full_name,
+        email: row.email,
+        password: row.password || 'Gvmc@2026!',
+        role: (row.role || 'FIELD_ENGINEER').toUpperCase(),
+        zone_id: row.zone_id ? Number(row.zone_id) : null,
+        contractor_id: row.contractor_id ? Number(row.contractor_id) : null
+      };
+
+      try {
+        const res = await fetch('/api/v1/admin/users', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            ...(tok ? { 'Authorization': 'Bearer ' + tok } : {})
+          },
+          body: JSON.stringify(payload)
+        });
+        if (res.ok) created++; else failed++;
+      } catch (e) {
+        failed++;
+      }
+    }
+
+    setStatus('CSV import done -> Created: ' + created + ', Failed/Skipped: ' + failed);
+    if (typeof document.getElementById('refreshBtn')?.click === 'function') {
+      document.getElementById('refreshBtn').click();
+    }
+  });
+})();
+</script>
 </body>
 </html>
+
