@@ -2134,8 +2134,49 @@ async function loadCcamsAndWas() {
   }
 })();
 </script>
+<script>
+(function enhanceZeroCostMap() {
+  if (typeof L === 'undefined' || typeof map === 'undefined' || !map) return;
+  try {
+    // Draw a subtle zero-cost Visakhapatnam coastal & zonal grid overlay so map context is never blank
+    const vizagBounds = [[17.63, 83.15], [17.85, 83.42]];
+    const gridLayer = L.layerGroup();
+
+    const zoneCenters = [
+      { name: 'North Zone (Wards 1-14)', coords: [17.748, 83.335] },
+      { name: 'South Zone (Wards 15-28)', coords: [17.705, 83.298] },
+      { name: 'Central Zone (Wards 29-42)', coords: [17.723, 83.305] },
+      { name: 'East Zone (Wards 43-56)', coords: [17.735, 83.342] },
+      { name: 'West Zone (Wards 57-70)', coords: [17.712, 83.245] },
+      { name: 'Gajuwaka Zone (Wards 71-84)', coords: [17.685, 83.210] },
+      { name: 'Bheemunipatnam (Wards 85-98)', coords: [17.890, 83.452] }
+    ];
+
+    zoneCenters.forEach(z => {
+      L.circleMarker(z.coords, {
+        radius: 5,
+        color: '#38bdf8',
+        weight: 1,
+        fillColor: '#0284c7',
+        fillOpacity: 0.45
+      }).bindTooltip(z.name, { permanent: false, direction: 'top' }).addTo(gridLayer);
+    });
+
+    L.rectangle(vizagBounds, {
+      color: '#38bdf8',
+      weight: 1,
+      dashArray: '4 4',
+      fill: false,
+      opacity: 0.35
+    }).addTo(gridLayer);
+
+    gridLayer.addTo(map);
+  } catch (e) {}
+})();
+</script>
 </body>
 </html>
+
 
 
 
