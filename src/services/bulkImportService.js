@@ -41,9 +41,10 @@ async function bulkImportPoles(records, importedByUserId) {
         if (!VALID_WIRING.has(wiring)) throw new Error(`Invalid wiring_type: ${wiring}`);
         if (!VALID_WATTAGES.has(wattage)) throw new Error(`Invalid wattage: ${wattage}`);
 
+        await t.tx(async (sp) => {
         let cabinetId = cabBySerial.get(cabSerial);
         if (!cabinetId) {
-          const newCab = await t.one(`
+          const newCab = await sp.one(`
             INSERT INTO junction_boxes (ward_id, cabinet_serial_no, installation_location)
             VALUES ($1, $2, ST_SetSRID(ST_MakePoint($4, $3), 4326))
             ON CONFLICT (cabinet_serial_no) DO UPDATE SET updated_at = NOW()
@@ -57,7 +58,7 @@ async function bulkImportPoles(records, importedByUserId) {
           ? parseInt(r.feeder_sequence, 10)
           : null;
 
-        const res = await t.one(`
+        const res = await sp.one(`
           INSERT INTO poles
             (pole_number, cabinet_id, wiring_type, luminaire_wattage, node_id, geolocation, road_name, feeder_sequence)
           VALUES ($1, $2, $3, $4, $5, ST_SetSRID(ST_MakePoint($7, $6), 4326), $8, $9)
@@ -92,4 +93,5 @@ async function bulkImportPoles(records, importedByUserId) {
 }
 
 module.exports = { bulkImportPoles };
+
 

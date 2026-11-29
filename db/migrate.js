@@ -34,7 +34,14 @@ async function runMigrations() {
     await client.connect();
     console.log(`Connected to: ${process.env.DB_NAME}`);
 
+    const check = await client.query(`SELECT to_regclass('public.poles') AS exists`);
+    const alreadyInitialized = Boolean(check.rows[0]?.exists);
+
     for (const file of migrations) {
+      if (file === '001_schema.sql' && alreadyInitialized) {
+        console.log('Skipping 001_schema.sql (base schema already exists)');
+        continue;
+      }
       const sql = fs.readFileSync(path.join(__dirname, file), 'utf8');
       console.log(`Running: ${file}`);
       await client.query(sql);
@@ -51,4 +58,3 @@ async function runMigrations() {
 }
 
 runMigrations();
-
