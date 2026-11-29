@@ -292,7 +292,7 @@ router.get('/stats',
   }
 );
 
-router.post('/ccms-webhook', validate(schemas.nodeTelemetry), async (req, res) => {
+router.post('/ccms-webhook', async (req, res) => {
   try {
     const b = req.body || {};
     const normalized = {
@@ -314,3 +314,4 @@ router.post('/ccms-webhook', validate(schemas.nodeTelemetry), async (req, res) =
 });
 
 module.exports = router;
+
