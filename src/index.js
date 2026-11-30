@@ -167,7 +167,7 @@ app.use('/api/v1/admin',       adminRoutes);
 app.use('/api/v1/poles',       polesRoutes);
 app.use('/api/v1/work-orders', workOrderRoutes);
 app.use('/api/v1/telemetry',   telemetryRoutes);
-app.use('/api/v1/area-context', require('./routes/areaContext');
+app.use('/api/v1/area-context', require('./routes/areaContext'));
 app.use('/api/v1/attachments', attachmentRoutes);
 app.use('/api/v1/billing',     billingRoutes);
 
