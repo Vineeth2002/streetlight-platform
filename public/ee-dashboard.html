@@ -243,6 +243,19 @@ tr:hover td{background:rgba(79,195,247,0.05)}
   </div>
 </div>
 
+<div id="wo-proof-modal" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,0.78);z-index:10000;align-items:center;justify-content:center;padding:16px">
+  <div style="background:#0d1b3e;border:1px solid #2a4a9e;border-radius:12px;width:100%;max-width:560px;max-height:90vh;overflow-y:auto">
+    <div style="background:linear-gradient(135deg,#0d1b3e,#1a2f6e);padding:14px 18px;display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid #2a4a9e">
+      <div id="wo-proof-title" style="font-size:14px;font-weight:700;color:#4fc3f7">📷 Field Photo & Root-Cause Proof</div>
+      <span onclick="closeWOProofModal()" style="cursor:pointer;color:#90a4ae;font-size:18px">✕</span>
+    </div>
+    <div id="wo-proof-body" style="padding:18px;display:flex;flex-direction:column;gap:12px;color:#e0e6ff;font-size:12px"></div>
+    <div style="padding:12px 18px;border-top:1px solid #1e3a5f;display:flex;justify-content:flex-end">
+      <button onclick="closeWOProofModal()" style="background:rgba(255,255,255,0.08);border:1px solid rgba(255,255,255,0.15);color:#e0e6ff;padding:7px 14px;border-radius:6px;cursor:pointer;font-size:12px">Close</button>
+    </div>
+  </div>
+</div>
+
 <script>
 function openCreateWOModal() {
   document.getElementById('wo-modal-msg').style.display = 'none';
@@ -476,8 +489,85 @@ function renderWorkOrders(){
     const rep=new Date(w.reported_timestamp).toLocaleDateString('en-IN',{day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit'});
     const dl=new Date(w.sla_deadline||Date.now()).toLocaleDateString('en-IN',{day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit'});
     const pen=parseFloat(w.penalty_deducted)||0;
-    return `<tr><td style="color:#4fc3f7;font-weight:600">#${w.work_order_id}</td><td style="font-weight:600">${w.pole_number||'—'}</td><td>${FAULT_LABELS[w.fault_category]||w.fault_category}</td><td style="color:#546e8a;font-size:11px">${w.ward||'—'}</td><td style="font-size:11px;color:#546e8a">${rep}</td><td style="font-size:11px;color:#546e8a">${dl}</td><td>${sb[w.ticket_status]||w.ticket_status}</td><td style="font-weight:700;color:${pen>0?'#ff5252':'#546e8a'}">${pen>0?'₹'+pen.toLocaleString('en-IN'):'—'}</td></tr>`;
+    const hasProof = Boolean(w.after_photo_url || w.before_photo_url || w.verified_root_cause);
+    const proofBtn = `<button type="button" onclick="openWOProofModal(${w.work_order_id})" style="background:${hasProof ? 'rgba(0,230,118,0.14)' : 'rgba(79,195,247,0.12)'};border:1px solid ${hasProof ? 'rgba(0,230,118,0.45)' : 'rgba(79,195,247,0.35)'};color:${hasProof ? '#00e676' : '#4fc3f7'};padding:3px 8px;border-radius:4px;cursor:pointer;font-size:10px;font-weight:600">${hasProof ? '📷 Proof' : '🔍 Inspect'}</button>`;
+    return `<tr><td style="color:#4fc3f7;font-weight:600">#${w.work_order_id}</td><td style="font-weight:600">${w.pole_number||'—'}</td><td>${FAULT_LABELS[w.fault_category]||w.fault_category}</td><td style="color:#546e8a;font-size:11px">${w.ward||'—'}</td><td style="font-size:11px;color:#546e8a">${rep}</td><td style="font-size:11px;color:#546e8a">${dl}</td><td>${sb[w.ticket_status]||w.ticket_status}</td><td style="font-weight:700;color:${pen>0?'#ff5252':'#546e8a'}">${pen>0?'₹'+pen.toLocaleString('en-IN'):'—'}</td><td>${proofBtn}</td></tr>`;
   }).join('');
+}
+
+function isSafeProofSrc(src) {
+  if (!src || typeof src !== 'string') return false;
+  return /^https:\/\//i.test(src) || /^data:image\/(jpeg|jpg|png|webp);base64,/i.test(src);
+}
+
+function escapeHtml(str) {
+  return String(str ?? '').replace(/[&<>"']/g, m => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
+}
+
+function closeWOProofModal() {
+  const m = document.getElementById('wo-proof-modal');
+  if (m) m.style.display = 'none';
+}
+
+async function openWOProofModal(workOrderId) {
+  if (!['GVMC_EE', 'SUPER_ADMIN', 'GVMC_COMMISSIONER'].includes(CURRENT_USER.role)) return;
+  const modal = document.getElementById('wo-proof-modal');
+  const title = document.getElementById('wo-proof-title');
+  const body  = document.getElementById('wo-proof-body');
+  if (!modal || !body) return;
+  title.textContent = `📷 Work Order #${workOrderId} — Verification Proof`;
+  body.innerHTML = '<div style="color:#90a4ae;padding:12px 0">Loading verification evidence...</div>';
+  modal.style.display = 'flex';
+
+  let wo = workOrders.find(x => Number(x.work_order_id) === Number(workOrderId)) || null;
+  try {
+    const res = await fetch(`/api/v1/work-orders/${workOrderId}`, { headers: { 'Authorization': 'Bearer ' + token } });
+    if (res.ok) {
+      const json = await res.json();
+      if (json.ok && json.data) wo = json.data;
+    }
+  } catch (_) {}
+
+  if (!wo) {
+    body.innerHTML = '<div style="color:#ff5252">Work order details unavailable.</div>';
+    return;
+  }
+
+  const rootCauseLabel = wo.verified_root_cause
+    ? (FAULT_LABELS[wo.verified_root_cause] ? `${FAULT_LABELS[wo.verified_root_cause]} (${wo.verified_root_cause})` : wo.verified_root_cause)
+    : 'Not recorded';
+  const uploadedAt = wo.photo_uploaded_at ? new Date(wo.photo_uploaded_at).toLocaleString('en-IN') : '—';
+  const beforeSafe = isSafeProofSrc(wo.before_photo_url);
+  const afterSafe  = isSafeProofSrc(wo.after_photo_url);
+
+  const renderCard = (label, src, ok) => ok
+    ? `<div style="background:rgba(255,255,255,0.03);border:1px solid #1e3a5f;border-radius:8px;padding:10px">
+        <div style="font-size:11px;font-weight:700;color:#90a4ae;margin-bottom:6px">${label}</div>
+        <a href="${src}" target="_blank" rel="noopener noreferrer">
+          <img src="${src}" alt="${label}" style="width:100%;max-height:200px;object-fit:cover;border-radius:6px;border:1px solid #2a4a6e">
+        </a>
+      </div>`
+    : `<div style="background:rgba(255,255,255,0.02);border:1px dashed #2a4a6e;border-radius:8px;padding:14px;text-align:center;color:#546e8a">
+        <div style="font-size:11px;font-weight:700;color:#90a4ae;margin-bottom:4px">${label}</div>
+        <div style="font-size:11px">No photo attached</div>
+      </div>`;
+
+  body.innerHTML = `
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;background:rgba(255,255,255,0.03);padding:10px 12px;border-radius:8px;border:1px solid #1e3a5f">
+      <div><span style="color:#90a4ae">Pole:</span> <strong>${escapeHtml(wo.pole_number || '—')}</strong></div>
+      <div><span style="color:#90a4ae">Status:</span> <strong>${escapeHtml(wo.ticket_status || '—')}</strong></div>
+      <div style="grid-column:1 / -1"><span style="color:#90a4ae">Confirmed Root Cause:</span> <strong style="color:#4fc3f7">${escapeHtml(rootCauseLabel)}</strong></div>
+      <div style="grid-column:1 / -1"><span style="color:#90a4ae">Photo Uploaded At:</span> <span>${escapeHtml(uploadedAt)}</span></div>
+    </div>
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
+      ${renderCard('Before Photo (Damaged)', wo.before_photo_url, beforeSafe)}
+      ${renderCard('After Photo (Fixed)', wo.after_photo_url, afterSafe)}
+    </div>
+    <div style="background:rgba(255,255,255,0.03);padding:10px 12px;border-radius:8px;border:1px solid #1e3a5f">
+      <div style="font-size:11px;color:#90a4ae;margin-bottom:4px">Resolution Notes (Read-Only)</div>
+      <div>${escapeHtml(wo.resolution_notes || 'No resolution notes recorded.')}</div>
+    </div>
+  `;
 }
 
 function renderWards(){
