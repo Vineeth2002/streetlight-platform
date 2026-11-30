@@ -689,6 +689,28 @@ zoneData.forEach(z=>{
   zoneMarkers[z.id]={marker:m};
 });
 
+fetch('/geo/gvmc_wards.geojson')
+  .then(r => r.ok ? r.json() : null)
+  .then(gj => {
+    if (!gj || !Array.isArray(gj.features) || typeof L === 'undefined') return;
+    const byId = new Map((Array.isArray(zoneData) ? zoneData : []).map(z => [Number(z.id), z]));
+    L.geoJSON(gj, {
+      style: f => {
+        const z = byId.get(Number(f.properties?.zone_id));
+        const pct = z ? parseFloat(z.glow) : 98;
+        const col = pct >= 98 ? '#00e676' : pct >= 96 ? '#ffab40' : '#ff5252';
+        return { color: col, weight: 1.5, fillColor: col, fillOpacity: 0.08, dashArray: '3,3' };
+      },
+      onEachFeature: (f, layer) => {
+        const p = f.properties || {};
+        const z = byId.get(Number(p.zone_id));
+        const label = `${p.zone_name || 'GVMC Sector'} (Wards: ${p.ward_range || '1-120'})` + (z ? ` — Glow: ${z.glow}%` : '');
+        layer.bindTooltip(label, { sticky: true });
+      }
+    }).addTo(map);
+  })
+  .catch(() => {});
+
 let faultMarkers= new Array(), searchHighlight=null;
 
 // Rich map popup — shows quick summary + button to open full inspector [4]
@@ -2268,6 +2290,7 @@ async function loadCcamsAndWas() {
 </script>
 </body>
 </html>
+
 
 
 

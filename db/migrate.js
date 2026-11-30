@@ -12,6 +12,7 @@ const migrations = [
   '006_war_room.sql',
   '007_login_attempts.sql',
   '008_feeder_topology.sql',
+  '009_gvmc_wards_expansion.sql',
 ];
 
 function makeSqlIdempotent(sql) {
@@ -92,3 +93,4 @@ async function runMigrations() {
 }
 
 runMigrations();
+

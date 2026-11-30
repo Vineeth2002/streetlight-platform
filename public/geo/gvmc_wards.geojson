@@ -1,0 +1,41 @@
+﻿{
+  "type": "FeatureCollection",
+  "name": "gvmc_visakhapatnam_zones_120_wards",
+  "features": [
+    {
+      "type": "Feature",
+      "properties": { "zone_id": 1, "zone_name": "North Zone", "ward_range": "1-14, 99-100" },
+      "geometry": { "type": "Polygon", "coordinates": [[[83.27,17.75],[83.33,17.75],[83.33,17.81],[83.27,17.81],[83.27,17.75]]] }
+    },
+    {
+      "type": "Feature",
+      "properties": { "zone_id": 2, "zone_name": "South Zone", "ward_range": "15-28, 101-102" },
+      "geometry": { "type": "Polygon", "coordinates": [[[83.27,17.69],[83.32,17.69],[83.32,17.73],[83.27,17.73],[83.27,17.69]]] }
+    },
+    {
+      "type": "Feature",
+      "properties": { "zone_id": 3, "zone_name": "Central Zone", "ward_range": "29-42, 103-104" },
+      "geometry": { "type": "Polygon", "coordinates": [[[83.28,17.72],[83.32,17.72],[83.32,17.75],[83.28,17.75],[83.28,17.72]]] }
+    },
+    {
+      "type": "Feature",
+      "properties": { "zone_id": 4, "zone_name": "East Zone", "ward_range": "43-56, 105-107" },
+      "geometry": { "type": "Polygon", "coordinates": [[[83.32,17.71],[83.37,17.71],[83.37,17.76],[83.32,17.76],[83.32,17.71]]] }
+    },
+    {
+      "type": "Feature",
+      "properties": { "zone_id": 5, "zone_name": "West Zone", "ward_range": "57-70, 108-110" },
+      "geometry": { "type": "Polygon", "coordinates": [[[83.22,17.71],[83.27,17.71],[83.27,17.76],[83.22,17.76],[83.22,17.71]]] }
+    },
+    {
+      "type": "Feature",
+      "properties": { "zone_id": 6, "zone_name": "Gajuwaka Zone", "ward_range": "71-84, 111-114" },
+      "geometry": { "type": "Polygon", "coordinates": [[[83.17,17.65],[83.25,17.65],[83.25,17.71],[83.17,17.71],[83.17,17.65]]] }
+    },
+    {
+      "type": "Feature",
+      "properties": { "zone_id": 7, "zone_name": "Bheemunipatnam", "ward_range": "85-98, 115-120" },
+      "geometry": { "type": "Polygon", "coordinates": [[[83.35,17.80],[83.46,17.80],[83.46,17.90],[83.35,17.90],[83.35,17.80]]] }
+    }
+  ]
+}
