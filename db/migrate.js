@@ -15,6 +15,7 @@ const migrations = [
   '009_gvmc_wards_expansion.sql',
   '010_work_order_photo_verification.sql',
   '011_area_power_weather_events.sql',
+  '012_gvmc_zones_expansion.sql',
 ];
 
 function makeSqlIdempotent(sql) {
