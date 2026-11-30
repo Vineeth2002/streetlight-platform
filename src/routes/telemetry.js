@@ -13,10 +13,10 @@ const nodeReadingSchema = Joi.object({
   node_id:      Joi.string().max(50).optional().allow('', null),
   voltage_rms:  Joi.number().min(0).max(300).required(),
   current_rms:  Joi.number().min(0).max(100).required(),
-  active_power: Joi.number().min(0).required(),
+  active_power: Joi.number().min(0).max(100000).required(),
   power_factor: Joi.number().min(0).max(1).optional().default(0.9),
   temperature:  Joi.number().min(-20).max(100).optional().allow(null),
-  rssi:         Joi.number().optional().allow(null),
+  rssi:         Joi.number().min(-150).max(20).optional().allow(null),
   cabinet_on:   Joi.boolean().required(),
 });
 
@@ -25,6 +25,43 @@ const attachmentSchema = Joi.object({
   raw_data_payload:  Joi.object().required(),
   ingest_latency_ms: Joi.number().integer().optional().allow(null),
 });
+
+const crypto = require('crypto');
+const jwt    = require('jsonwebtoken');
+
+async function isAuthorizedTelemetryRequest(req) {
+  const apiKey = req.headers['x-api-key'];
+  if (apiKey) {
+    try {
+      const keyHash = crypto.createHash('sha256').update(apiKey).digest('hex');
+      const key = await db.oneOrNone(
+        `SELECT key_id, role FROM api_keys
+         WHERE key_hash = $1 AND is_active = true
+           AND (expires_at IS NULL OR expires_at > NOW())`,
+        [keyHash]
+      );
+      if (key && (!key.role || key.role === 'IOT_GATEWAY')) {
+        await db.none('UPDATE api_keys SET last_used = NOW() WHERE key_id = $1', [key.key_id]);
+        return true;
+      }
+    } catch (err) {
+      logger.error('API key check failed', { error: err.message });
+    }
+  }
+
+  const authHeader = req.headers.authorization;
+  if (authHeader && authHeader.startsWith('Bearer ')) {
+    try {
+      const token = authHeader.split(' ')[1];
+      const decoded = jwt.verify(token, process.env.JWT_SECRET);
+      if (decoded) return true;
+    } catch (_) {
+      // Invalid or expired token
+    }
+  }
+
+  return false;
+}
 
 // ─── POST /api/v1/telemetry/node ─────────────────────────────────────────────
 // Accepts telemetry from CCMS nodes
@@ -293,19 +330,36 @@ router.get('/stats',
 );
 
 router.post('/ccms-webhook', async (req, res) => {
+  if (!(await isAuthorizedTelemetryRequest(req))) {
+    return res.status(401).json({ ok: false, error: 'Unauthorized — provide API key or JWT token' });
+  }
+
   try {
     const b = req.body || {};
+    const poleNumber = String(b.pole_number || b.pole_id || b.asset_id || '').trim();
+    if (!poleNumber) {
+      return res.status(400).json({ ok: false, error: 'pole_number or asset_id is required' });
+    }
+
     const normalized = {
-      pole_number:  b.pole_number || b.pole_id || b.asset_id,
+      pole_number:  poleNumber,
       voltage_rms:  Number(b.voltage_rms ?? b.voltage ?? b.v_rms ?? 0),
       current_rms:  Number(b.current_rms ?? b.current ?? b.i_rms ?? 0),
-      active_power: Number(b.active_power ?? b.power_kw ? Number(b.power_kw) * 1000 : (b.power ?? 0)),
+      active_power: Number(b.active_power ?? (b.power_kw !== undefined ? Number(b.power_kw) * 1000 : (b.power ?? 0))),
       power_factor: Number(b.power_factor ?? b.pf ?? 0.95),
       cabinet_on:   Boolean(b.cabinet_on ?? b.contactor_on ?? (String(b.contactor_status || '').toUpperCase() === 'ON')),
       timestamp:    b.timestamp || new Date().toISOString(),
     };
 
-    const result = await diagnosticEngine.diagnose(normalized);
+    const result = await diagnose({
+      poleNumber:  normalized.pole_number,
+      voltageRms:  normalized.voltage_rms,
+      currentRms:  normalized.current_rms,
+      activePower: normalized.active_power,
+      powerFactor: normalized.power_factor,
+      cabinetOn:   normalized.cabinet_on,
+      wiringType:  b.wiring_type || b.wiringType || 'UNDERGROUND',
+    });
     res.json({ ok: true, normalized, result });
   } catch (err) {
     logger.error('CCMS webhook ingestion error', { error: err.message });
@@ -314,4 +368,5 @@ router.post('/ccms-webhook', async (req, res) => {
 });
 
 module.exports = router;
+
 
