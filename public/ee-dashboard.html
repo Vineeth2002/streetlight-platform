@@ -88,7 +88,7 @@ tr:hover td{background:rgba(79,195,247,0.05)}
       <div class="topbar-title">🏗️ Executive Engineer — Zone Dashboard <span class="live-dot"></span></div>
       <div class="topbar-sub">GVMC Streetlight Monitoring System · Read-only zone view</div>
     </div>
-    <div class="zone-badge" id="zone-badge">Loading...</div>
+    <div style="display:flex;align-items:center;gap:8px"><div class="zone-badge" id="zone-badge">Loading...</div><select id="zone-switcher" onchange="switchZone(this.value)" style="display:none;background:#0d1b3e;border:1px solid #2a4a9e;border-radius:16px;padding:4px 10px;color:#4fc3f7;font-size:11px;font-weight:600;cursor:pointer"></select></div>
   </div>
   <div class="topbar-right">
     <div class="user-chip" id="user-chip">EE</div>
@@ -370,21 +370,60 @@ if(!['GVMC_EE','SUPER_ADMIN'].includes(CURRENT_USER.role)){
 }
 document.getElementById('user-chip').textContent = CURRENT_USER.full_name || 'EE';
 
-const ZONE_MAP = {1:'North Zone',2:'South Zone',3:'Central Zone',4:'East Zone',5:'West Zone',6:'Gajuwaka Zone',7:'Bheemunipatnam'};
-const ZONE_COORDS = {1:[17.7626,83.2900],2:[17.6700,83.2300],3:[17.7200,83.2956],4:[17.7400,83.2700],5:[17.7050,83.2600],6:[17.6800,83.2050],7:[17.8900,83.4500]};
-const WARD_RANGES = {1:[1,14],2:[15,28],3:[29,42],4:[43,56],5:[57,70],6:[71,84],7:[85,98]};
-const CONTRACTOR_MAP = {1:'Vizag Smart Infra Pvt Ltd',2:'Andhra LED Solutions Ltd',3:'GVMC Street Light Works',4:'Eastern Coastal Electricals',5:'Western Hills Power Services',6:'Gajuwaka Lighting Consortium',7:'Coastal Smart Energy Ltd'};
-const INVOICE_MAP = {1:4200000,2:3800000,3:5100000,4:3600000,5:3900000,6:4500000,7:2800000};
+const ZONE_MAP = {1:'North Zone',2:'South Zone',3:'Central Zone',4:'East Zone',5:'West Zone',6:'Gajuwaka Zone',7:'Bheemunipatnam',8:'Madhurawada Zone',9:'Pendurthi Zone',10:'Aganampudi Zone',11:'Anakapalli Zone'};
+const ZONE_COORDS = {1:[17.7626,83.2900],2:[17.6700,83.2300],3:[17.7200,83.2956],4:[17.7400,83.2700],5:[17.7050,83.2600],6:[17.6800,83.2050],7:[17.8900,83.4500],8:[17.8220,83.3560],9:[17.7830,83.2100],10:[17.6480,83.1450],11:[17.6910,83.0030]};
+const WARD_RANGES = {1:[1,16],2:[17,32],3:[33,48],4:[49,65],5:[66,82],6:[83,100],7:[101,120],8:[5,8],9:[88,97],10:[77,85],11:[80,84]};
+const CONTRACTOR_MAP = {1:'Vizag Smart Infra Pvt Ltd',2:'Andhra LED Solutions Ltd',3:'GVMC Street Light Works',4:'Eastern Coastal Electricals',5:'Western Hills Power Services',6:'Gajuwaka Lighting Consortium',7:'Coastal Smart Energy Ltd',8:'Madhurawada Infra Services',9:'Pendurthi Urban Lighting',10:'Aganampudi Grid Contractors',11:'Anakapalli Civic Electricals'};
+const INVOICE_MAP = {1:4200000,2:3800000,3:5100000,4:3600000,5:3900000,6:4500000,7:2800000,8:3400000,9:3100000,10:2900000,11:3200000};
 const FAULT_LABELS = {'DRIVER_FAULT':'Driver Board Failure','LINE_FAULT':'Cable Short','DAY_BURNING_FAULT':'Day Burning','PREDICTIVE_DEGRADATION':'PCB Degradation','CABLE_THEFT':'Cable Theft','CABINET_FAULT':'CCMS Box Failure','PHYSICAL_DAMAGE':'Physical Damage','MANUAL_REPORT':'Manual Report'};
 
-const zoneId     = CURRENT_USER.zone_id || 1;
-const zoneName   = ZONE_MAP[zoneId] || 'North Zone';
-const zoneCoords = ZONE_COORDS[zoneId] || [17.7199,83.2956];
-const wardRange  = WARD_RANGES[zoneId] || [1,14];
+let zoneId     = Number(CURRENT_USER.zone_id) || 1;
+let zoneName   = ZONE_MAP[zoneId] || 'North Zone';
+let zoneCoords = ZONE_COORDS[zoneId] || [17.7199,83.2956];
+let wardRange  = WARD_RANGES[zoneId] || [1,16];
 
-document.getElementById('zone-badge').textContent    = zoneName;
-document.getElementById('wo-zone-name').textContent  = zoneName;
-document.getElementById('ward-zone-name').textContent = zoneName;
+function applyZoneHeaders() {
+  zoneName   = ZONE_MAP[zoneId] || ('Zone ' + zoneId);
+  zoneCoords = ZONE_COORDS[zoneId] || [17.7199,83.2956];
+  wardRange  = WARD_RANGES[zoneId] || [1,16];
+  document.getElementById('zone-badge').textContent    = `${zoneName} (${Object.keys(ZONE_MAP).length} GVMC Zones)`;
+  document.getElementById('wo-zone-name').textContent  = zoneName;
+  document.getElementById('ward-zone-name').textContent = zoneName;
+}
+applyZoneHeaders();
+
+async function syncAllZones() {
+  try {
+    const rz = await fetch('/api/v1/poles/zones', { headers: { 'Authorization': 'Bearer ' + token } });
+    const dz = await rz.json();
+    if (dz.ok && Array.isArray(dz.zones) && dz.zones.length) {
+      dz.zones.forEach(z => {
+        const id = Number(z.zone_id);
+        if (id && z.zone_name) ZONE_MAP[id] = z.zone_name;
+      });
+      applyZoneHeaders();
+      const sw = document.getElementById('zone-switcher');
+      if (sw) {
+        const ids = Object.keys(ZONE_MAP).map(Number).sort((a,b) => a - b);
+        sw.innerHTML = ids.map(id => `<option value="${id}" ${id === zoneId ? 'selected' : ''}>${ZONE_MAP[id]}</option>`).join('');
+        sw.style.display = 'inline-block';
+      }
+    }
+  } catch (_) {}
+}
+
+function switchZone(newId) {
+  const parsed = Number(newId);
+  if (!parsed || parsed === zoneId) return;
+  zoneId = parsed;
+  mapInit = false;
+  const mapEl = document.getElementById('zone-map');
+  if (mapEl && mapEl._leaflet_id) { mapEl._leaflet_id = null; mapEl.innerHTML = ''; }
+  applyZoneHeaders();
+  loadData();
+  if (typeof loadAreaContext === 'function') loadAreaContext();
+}
+syncAllZones();
 
 let workOrders = [];
 
