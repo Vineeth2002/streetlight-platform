@@ -1,4 +1,4 @@
-﻿require('dotenv').config();
+require('dotenv').config();
 const { Client } = require('pg');
 const fs = require('fs');
 const path = require('path');
@@ -13,6 +13,7 @@ const migrations = [
   '007_login_attempts.sql',
   '008_feeder_topology.sql',
   '009_gvmc_wards_expansion.sql',
+  '010_work_order_photo_verification.sql',
 ];
 
 function makeSqlIdempotent(sql) {

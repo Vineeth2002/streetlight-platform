@@ -20,13 +20,16 @@ const createSchema = Joi.object({
 });
 
 const updateSchema = Joi.object({
-  ticket_status:      Joi.string().valid(
+  ticket_status:       Joi.string().valid(
     'PENDING','ASSIGNED','IN_PROGRESS','RESOLVED','CANCELLED'
   ).optional(),
-  resolution_notes:   Joi.string().max(2000).optional().allow('', null),
-  resolved_timestamp: Joi.string().isoDate().optional().allow(null),
-  assigned_timestamp: Joi.string().isoDate().optional().allow(null),
-  contractor_id:      Joi.number().integer().optional().allow(null),
+  resolution_notes:    Joi.string().max(2000).optional().allow('', null),
+  verified_root_cause: Joi.string().max(60).optional().allow('', null),
+  before_photo_url:    Joi.string().max(2500000).pattern(/^(https:\/\/|data:image\/(jpeg|jpg|png|webp);base64,)/i).optional().allow('', null),
+  after_photo_url:     Joi.string().max(2500000).pattern(/^(https:\/\/|data:image\/(jpeg|jpg|png|webp);base64,)/i).optional().allow('', null),
+  resolved_timestamp:  Joi.string().isoDate().optional().allow(null),
+  assigned_timestamp:  Joi.string().isoDate().optional().allow(null),
+  contractor_id:       Joi.number().integer().optional().allow(null),
 });
 
 function buildRoleFilter(user) {
@@ -378,8 +381,43 @@ router.patch('/:id',
         params.push(value.assigned_timestamp);
       }
       if (value.contractor_id !== undefined) {
-        updates.push(`contractor_id = $${idx++}`);
+        updates.push(`contractor_id = ${idx++}`);
         params.push(value.contractor_id);
+      }
+      if (value.verified_root_cause !== undefined) {
+        updates.push(`verified_root_cause = ${idx++}`);
+        params.push(value.verified_root_cause || null);
+      }
+
+      let photoTouched = false;
+      if (value.before_photo_url !== undefined) {
+        updates.push(`before_photo_url = ${idx++}`);
+        params.push(value.before_photo_url || null);
+        photoTouched = true;
+      }
+      if (value.after_photo_url !== undefined) {
+        updates.push(`after_photo_url = ${idx++}`);
+        params.push(value.after_photo_url || null);
+        photoTouched = true;
+      }
+      if (photoTouched) {
+        updates.push(`photo_uploaded_at = NOW()`);
+        updates.push(`photo_uploaded_by = ${idx++}`);
+        params.push(req.user.user_id);
+      }
+
+      const effectiveAfterPhoto = value.after_photo_url !== undefined
+        ? value.after_photo_url
+        : wo.after_photo_url;
+      if (
+        value.ticket_status === 'RESOLVED' &&
+        ['CONTRACTOR', 'FIELD_ENGINEER'].includes(req.user.role) &&
+        !effectiveAfterPhoto
+      ) {
+        return res.status(400).json({
+          ok: false,
+          error: 'After-repair photo evidence (after_photo_url) is required to mark a work order RESOLVED'
+        });
       }
 
       if (!updates.length) {
@@ -388,12 +426,16 @@ router.patch('/:id',
 
       params.push(parseInt(req.params.id));
       await db.none(
-        `UPDATE work_orders SET ${updates.join(', ')} WHERE work_order_id = $${idx}`,
+        `UPDATE work_orders SET ${updates.join(', ')} WHERE work_order_id = ${idx}`,
         params
       );
 
+      const safeAuditChanges = { ...value };
+      if (safeAuditChanges.before_photo_url) safeAuditChanges.before_photo_url = '[PHOTO_ATTACHED]';
+      if (safeAuditChanges.after_photo_url)  safeAuditChanges.after_photo_url  = '[PHOTO_ATTACHED]';
+
       await auditLog(req.user.user_id, 'WORK_ORDER_UPDATED', 'work_orders',
-        parseInt(req.params.id), true, { changes: value }, req);
+        parseInt(req.params.id), true, { changes: safeAuditChanges }, req);
 
       res.json({ ok: true, message: 'Work order updated' });
     } catch (err) {
